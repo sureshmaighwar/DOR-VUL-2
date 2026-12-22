@@ -174,100 +174,25 @@ class MultiTaskModel(nn.Module):
 
 
 # Evaluation and fusion logic
-# def semantic_aware_decision_fusion(
-#     model, loader, device, lambda_fuse, threshold, num_samples, tok_latency_ms
-# ):
-#     model.eval()
-#     y_true, y_bin_probs, y_sem_conf = [], [], []
-
-#     print("[INFO] Executing GPU warmup...")
-#     dummy_ids = torch.zeros((1, 512), dtype=torch.long, device=device)
-#     dummy_mask = torch.ones((1, 512), dtype=torch.long, device=device)
-#     with torch.no_grad():
-#         _ = model(dummy_ids, dummy_mask)
-#     if torch.cuda.is_available():
-#         torch.cuda.synchronize()
-
-# ##    start_event = torch.cuda.Event(enable_timing=True)
-# ####    end_event = torch.cuda.Event(enable_timing=True)
-
-# ##   ## print("[INFO] Executing Semantic-Aware Decision Fusion (SADF) Pipeline...")
-
-# ##    start_event.record()
-#     start_time = time.time()
-#     with torch.no_grad():
-#         for batch in tqdm(loader, desc="[INFO] Inference", unit="batch"):
-#             ids = batch["input_ids"].to(device)
-#             mask = batch["attention_mask"].to(device)
-
-#             logits_bin, logits_cwe = model(ids, mask)
-
-#             probs_bin = torch.softmax(logits_bin, dim=1)[:, 1]
-#             probs_cwe = torch.sigmoid(logits_cwe)
-#             max_conf, _ = torch.max(probs_cwe, dim=1)
-
-#             y_true.extend(batch["label_bin"].cpu().numpy())
-#             y_bin_probs.extend(probs_bin.cpu().numpy())
-#             y_sem_conf.extend(max_conf.cpu().numpy())
-
-# ###    end_event.record()
-# #    torch.cuda.synchronize()
-# #    elapsed_time = (time.time() - start_time) * 1000
-
-# #    total_det_latency_ms = start_event.elapsed_time(end_event)
-# #    avg_det_latency_ms = total_det_latency_ms / num_samples
-# #    end_to_end_latency_ms = tok_latency_ms + avg_det_latency_ms
-    
-#     elapsed_time = (time.time() - start_time) * 1000
-
-#     total_det_latency_ms = elapsed_time
-#     avg_det_latency_ms = total_det_latency_ms / num_samples
-#     end_to_end_latency_ms = tok_latency_ms + avg_det_latency_ms
-
-#     y_true = np.array(y_true)
-#     fused_scores = (lambda_fuse * np.array(y_bin_probs)) + (
-#         (1 - lambda_fuse) * np.array(y_sem_conf)
-#     )
-#     preds = (fused_scores > threshold).astype(int)
-
-#     f1 = f1_score(y_true, preds, zero_division=0)
-#     acc = accuracy_score(y_true, preds)
-#     prec = precision_score(y_true, preds, zero_division=0)
-#     rec = recall_score(y_true, preds, zero_division=0)
-
-#     print("\n" + "=" * 60)
-#     print(f"{'EVALUATION METRICS':^60}")
-#     print("=" * 60)
-#     print(f"F1-Score         : {f1:.4f}")
-#     print(f"Recall           : {rec:.4f}")
-#     print(f"Precision        : {prec:.4f}")
-#     print(f"Accuracy         : {acc:.4f}")
-#     print("-" * 60)
-#     print(f"Total Samples    : {num_samples}")
-#     print(f"Tokenization (CPU)   : {tok_latency_ms:.2f} ms/sample")
-#     print(f"Detection (Encoder)  : {avg_det_latency_ms:.2f} ms/sample")
-#     print(f"Total Inference (E2E): {end_to_end_latency_ms:.2f} ms/sample")
-#     print("=" * 60 + "\n")
-
-
 def semantic_aware_decision_fusion(
-    model, loader, device, lambda_fuse, threshold, num_samples, tok_latency_ms, raw_samples=None
+    model, loader, device, lambda_fuse, threshold, num_samples, tok_latency_ms
 ):
     model.eval()
     y_true, y_bin_probs, y_sem_conf = [], [], []
-    detailed_results = []
 
     print("[INFO] Executing GPU warmup...")
     dummy_ids = torch.zeros((1, 512), dtype=torch.long, device=device)
     dummy_mask = torch.ones((1, 512), dtype=torch.long, device=device)
     with torch.no_grad():
         _ = model(dummy_ids, dummy_mask)
-    if torch.cuda.is_available():
-        torch.cuda.synchronize()
+    torch.cuda.synchronize()
 
-    start_time = time.time()
-    sample_idx = 0
+    start_event = torch.cuda.Event(enable_timing=True)
+    end_event = torch.cuda.Event(enable_timing=True)
 
+    print("[INFO] Executing Semantic-Aware Decision Fusion (SADF) Pipeline...")
+
+    start_event.record()
     with torch.no_grad():
         for batch in tqdm(loader, desc="[INFO] Inference", unit="batch"):
             ids = batch["input_ids"].to(device)
@@ -279,37 +204,15 @@ def semantic_aware_decision_fusion(
             probs_cwe = torch.sigmoid(logits_cwe)
             max_conf, _ = torch.max(probs_cwe, dim=1)
 
-            batch_true = batch["label_bin"].cpu().numpy()
-            batch_bin = probs_bin.cpu().numpy()
-            batch_sem = max_conf.cpu().numpy()
+            y_true.extend(batch["label_bin"].cpu().numpy())
+            y_bin_probs.extend(probs_bin.cpu().numpy())
+            y_sem_conf.extend(max_conf.cpu().numpy())
 
-            y_true.extend(batch_true)
-            y_bin_probs.extend(batch_bin)
-            y_sem_conf.extend(batch_sem)
+    end_event.record()
+    torch.cuda.synchronize()
 
-            # Save detailed info for each sample in the batch
-            for i in range(len(batch_true)):
-                fused = (lambda_fuse * batch_bin[i]) + ((1 - lambda_fuse) * batch_sem[i])
-                pred = 1 if fused > threshold else 0
-
-                code_snippet = ""
-                if raw_samples is not None and sample_idx < len(raw_samples):
-                    code_snippet = str(raw_samples[sample_idx].get("text", ""))[:300]
-
-                detailed_results.append({
-                    "index": sample_idx,
-                    "binary_prob": float(batch_bin[i]),
-                    "semantic_conf": float(batch_sem[i]),
-                    "fused_score": float(fused),
-                    "prediction": int(pred),
-                    "ground_truth": int(batch_true[i]),
-                    "code_preview": code_snippet,
-                    "cwe_logits": logits_cwe[i].cpu().tolist()
-                })
-                sample_idx += 1
-
-    elapsed_time = (time.time() - start_time) * 1000
-    avg_det_latency_ms = elapsed_time / num_samples
+    total_det_latency_ms = start_event.elapsed_time(end_event)
+    avg_det_latency_ms = total_det_latency_ms / num_samples
     end_to_end_latency_ms = tok_latency_ms + avg_det_latency_ms
 
     y_true = np.array(y_true)
@@ -337,139 +240,8 @@ def semantic_aware_decision_fusion(
     print(f"Total Inference (E2E): {end_to_end_latency_ms:.2f} ms/sample")
     print("=" * 60 + "\n")
 
-    # ==================== SAVE DETAILED RESULTS ====================
-    output_file = f"detailed_predictions_{args.dataset}.json"
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(detailed_results, f, indent=2, ensure_ascii=False)
-    
-    print(f"[SUCCESS] Detailed predictions saved to: {output_file}")
-    print(f"[INFO] Total records saved: {len(detailed_results)}")
 
-
-# # Rationale generation logic
-# def generate_rationale_samples(
-#     model, loader, raw_samples, tokenizer, device, config_model, gen_config
-# ):
-#     model.eval()
-#     base_model = model.module if isinstance(model, nn.DataParallel) else model
-
-#     all_generated_texts = []
-#     all_preds = []
-#     all_labels = []
-#     num_samples = len(raw_samples)
-
-#     total_ttft_ms = 0.0
-#     total_gen_ms = 0.0
-#     num_batches = 0
-
-#     # print("[INFO] Executing GPU warmup for generation...")
-#     # dummy_ids = torch.zeros((1, 16), dtype=torch.long, device=device)
-#     # dummy_mask = torch.ones((1, 16), dtype=torch.long, device=device)
-#     # with torch.no_grad():
-#     #     _ = base_model.t5.generate(
-#     #         input_ids=dummy_ids,
-#     #         attention_mask=dummy_mask,
-#     #         max_new_tokens=2,
-#     #         num_beams=gen_config.get("num_beams", 4),
-#     #     )
-#     # torch.cuda.synchronize()
-
-#     print("[INFO] Executing warmup for generation...")
-#     dummy_ids = torch.zeros((1, 16), dtype=torch.long, device=device)
-#     dummy_mask = torch.ones((1, 16), dtype=torch.long, device=device)
-#     with torch.no_grad():
-#         _ = base_model.t5.generate(
-#             input_ids=dummy_ids,
-#             attention_mask=dummy_mask,
-#             max_new_tokens=2,
-#             num_beams=gen_config.get("num_beams", 4),
-#         )
-#     if torch.cuda.is_available():
-#         torch.cuda.synchronize()
-
-#     start_event = torch.cuda.Event(enable_timing=True)
-#     end_event = torch.cuda.Event(enable_timing=True)
-
-#     print(f"[INFO] Generating rationales using Beam Search...")
-
-#     for batch in tqdm(loader, desc="[INFO] Generation", unit="batch"):
-#         ids = batch["input_ids"].to(device)
-#         mask = batch["attention_mask"].to(device)
-#         labels = batch["label_bin"].to(device)
-
-#         ttft_tracker = TTFTProcessor()
-#         processors = LogitsProcessorList([ttft_tracker])
-
-#         try:
-#             start_event.record()
-#             gen_ids = base_model.t5.generate(
-#                 input_ids=ids,
-#                 attention_mask=mask,
-#                 max_length=config_model["max_desc_len"],
-#                 num_beams=gen_config["num_beams"],
-#                 no_repeat_ngram_size=gen_config["no_repeat_ngram_size"],
-#                 repetition_penalty=gen_config["repetition_penalty"],
-#                 length_penalty=gen_config["length_penalty"],
-#                 early_stopping=True,
-#                 logits_processor=processors,
-#             )
-#             end_event.record()
-#             torch.cuda.synchronize()
-
-#             if ttft_tracker.recorded:
-#                 total_ttft_ms += start_event.elapsed_time(ttft_tracker.ttft_event)
-#             total_gen_ms += start_event.elapsed_time(end_event)
-#             num_batches += 1
-
-#             with torch.no_grad():
-#                 logits_bin, _ = model(ids, mask)
-#                 preds_bin = torch.argmax(logits_bin, dim=1)
-
-#             all_generated_texts.extend(
-#                 tokenizer.batch_decode(gen_ids, skip_special_tokens=True)
-#             )
-#             all_preds.extend(preds_bin.cpu().numpy())
-#             all_labels.extend(labels.cpu().numpy())
-
-#         except RuntimeError as e:
-#             if "out of memory" in str(e).lower():
-#                 print(f"\n[FATAL] CUDA Out Of Memory during generation.")
-#                 print(f"        Action Required: Decrease batch_size or num_beams")
-#                 sys.exit(1)
-#             raise e
-
-#     avg_ttft_ms = total_ttft_ms / num_samples
-#     avg_gen_ms = total_gen_ms / num_samples
-
-#     print("\n" + "=" * 80)
-#     print(f"{'QUALITATIVE CASE STUDIES':^80}")
-#     print("=" * 80)
-
-#     for i in range(num_samples):
-#         ground_truth = "VULNERABLE" if all_labels[i] == 1 else "SAFE"
-#         prediction = "VULNERABLE" if all_preds[i] == 1 else "SAFE"
-#         status = "MATCH" if all_labels[i] == all_preds[i] else "MISMATCH"
-
-#         raw_code = raw_samples[i].get("text", "")
-#         display_code = raw_code[:400].strip() + (
-#             "\n[... TRUNCATED ...]" if len(raw_code) > 400 else ""
-#         )
-
-#         print(f"\nSAMPLE ID: {i + 1} | STATUS: {status}")
-#         print(f"Ground Truth : {ground_truth}")
-#         print(f"Prediction   : {prediction}")
-#         print("-" * 80)
-#         print("[Code Snippet]:")
-#         print(f"{display_code}")
-#         print("-" * 80)
-#         print("[Generated Rationale]:")
-#         print(f"{all_generated_texts[i]}")
-#         print("=" * 80)
-
-#     print(f"\n[METRICS] XAI Generation Latency Breakdown (Amortized):")
-#     print(f"          Time To First Token (TTFT) : {avg_ttft_ms:.2f} ms/sample")
-#     print(f"          Total Generation Time      : {avg_gen_ms:.2f} ms/sample\n")
-
+# Rationale generation logic
 def generate_rationale_samples(
     model, loader, raw_samples, tokenizer, device, config_model, gen_config
 ):
@@ -481,7 +253,11 @@ def generate_rationale_samples(
     all_labels = []
     num_samples = len(raw_samples)
 
-    print("[INFO] Executing warmup for generation...")
+    total_ttft_ms = 0.0
+    total_gen_ms = 0.0
+    num_batches = 0
+
+    print("[INFO] Executing GPU warmup for generation...")
     dummy_ids = torch.zeros((1, 16), dtype=torch.long, device=device)
     dummy_mask = torch.ones((1, 16), dtype=torch.long, device=device)
     with torch.no_grad():
@@ -491,27 +267,43 @@ def generate_rationale_samples(
             max_new_tokens=2,
             num_beams=gen_config.get("num_beams", 4),
         )
+    torch.cuda.synchronize()
 
-    print(f"[INFO] Generating rationales using Beam Search on {num_samples} samples...")
+    start_event = torch.cuda.Event(enable_timing=True)
+    end_event = torch.cuda.Event(enable_timing=True)
+
+    print(f"[INFO] Generating rationales using Beam Search...")
 
     for batch in tqdm(loader, desc="[INFO] Generation", unit="batch"):
         ids = batch["input_ids"].to(device)
         mask = batch["attention_mask"].to(device)
         labels = batch["label_bin"].to(device)
 
-        try:
-            with torch.no_grad():
-                gen_ids = base_model.t5.generate(
-                    input_ids=ids,
-                    attention_mask=mask,
-                    max_length=config_model["max_desc_len"],
-                    num_beams=gen_config["num_beams"],
-                    no_repeat_ngram_size=gen_config["no_repeat_ngram_size"],
-                    repetition_penalty=gen_config["repetition_penalty"],
-                    length_penalty=gen_config["length_penalty"],
-                    early_stopping=True,
-                )
+        ttft_tracker = TTFTProcessor()
+        processors = LogitsProcessorList([ttft_tracker])
 
+        try:
+            start_event.record()
+            gen_ids = base_model.t5.generate(
+                input_ids=ids,
+                attention_mask=mask,
+                max_length=config_model["max_desc_len"],
+                num_beams=gen_config["num_beams"],
+                no_repeat_ngram_size=gen_config["no_repeat_ngram_size"],
+                repetition_penalty=gen_config["repetition_penalty"],
+                length_penalty=gen_config["length_penalty"],
+                early_stopping=True,
+                logits_processor=processors,
+            )
+            end_event.record()
+            torch.cuda.synchronize()
+
+            if ttft_tracker.recorded:
+                total_ttft_ms += start_event.elapsed_time(ttft_tracker.ttft_event)
+            total_gen_ms += start_event.elapsed_time(end_event)
+            num_batches += 1
+
+            with torch.no_grad():
                 logits_bin, _ = model(ids, mask)
                 preds_bin = torch.argmax(logits_bin, dim=1)
 
@@ -523,10 +315,13 @@ def generate_rationale_samples(
 
         except RuntimeError as e:
             if "out of memory" in str(e).lower():
-                print(f"\n[FATAL] Out Of Memory during generation.")
-                print(f"        Action Required: Decrease batch_size")
+                print(f"\n[FATAL] CUDA Out Of Memory during generation.")
+                print(f"        Action Required: Decrease batch_size or num_beams")
                 sys.exit(1)
             raise e
+
+    avg_ttft_ms = total_ttft_ms / num_samples
+    avg_gen_ms = total_gen_ms / num_samples
 
     print("\n" + "=" * 80)
     print(f"{'QUALITATIVE CASE STUDIES':^80}")
@@ -553,8 +348,9 @@ def generate_rationale_samples(
         print(f"{all_generated_texts[i]}")
         print("=" * 80)
 
-    print(f"\n[INFO] Rationale generation completed for {num_samples} samples.\n")
-
+    print(f"\n[METRICS] XAI Generation Latency Breakdown (Amortized):")
+    print(f"          Time To First Token (TTFT) : {avg_ttft_ms:.2f} ms/sample")
+    print(f"          Total Generation Time      : {avg_gen_ms:.2f} ms/sample\n")
 
 
 # Main execution
@@ -727,15 +523,6 @@ if __name__ == "__main__":
             shuffle=False,
         )
 
-        # semantic_aware_decision_fusion(
-        #     model=model,
-        #     loader=test_loader,
-        #     device=device,
-        #     lambda_fuse=data_config["lambda_fuse"],
-        #     threshold=data_config["optimal_threshold"],
-        #     num_samples=len(test_raw),
-        #     tok_latency_ms=tok_latency_ms,
-        # )
         semantic_aware_decision_fusion(
             model=model,
             loader=test_loader,
@@ -744,5 +531,4 @@ if __name__ == "__main__":
             threshold=data_config["optimal_threshold"],
             num_samples=len(test_raw),
             tok_latency_ms=tok_latency_ms,
-            raw_samples=test_raw,          # <-- yeh line add ki hai
         )
