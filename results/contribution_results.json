@@ -1,0 +1,90 @@
+{
+  "devign": {
+    "dataset": "devign",
+    "mode": "HELDOUT",
+    "eval_N": 1362,
+    "T_bin": 1.3500000000000008,
+    "T_sem": 6.000000000000005,
+    "ece_sem_before": 0.4962274218183257,
+    "ece_sem_after": 0.17738123556795524,
+    "ece_bin_before": 0.06469360473134966,
+    "ece_bin_after": 0.050212355294595244,
+    "baseline": {
+      "F1": 0.6736,
+      "Prec": 0.5366,
+      "Rec": 0.9047,
+      "Acc": 0.5881,
+      "FP": 500,
+      "FN": 61
+    },
+    "csadf": {
+      "F1": 0.6804,
+      "Prec": 0.5376,
+      "Rec": 0.9266,
+      "Acc": 0.591,
+      "FP": 510,
+      "FN": 47
+    },
+    "cwdf": {
+      "F1": 0.6772,
+      "Prec": 0.5306,
+      "Rec": 0.9359,
+      "Acc": 0.5808,
+      "FP": 530,
+      "FN": 41
+    },
+    "mcnemar_csadf": {
+      "b": 14,
+      "c": 10,
+      "p": 0.5402913746074198
+    },
+    "mcnemar_cwdf": {
+      "p": 0.20309178757716786
+    },
+    "fig": "calibration_plot_devign.png"
+  },
+  "reveal": {
+    "dataset": "reveal",
+    "mode": "HELDOUT",
+    "eval_N": 1120,
+    "T_bin": 1.1000000000000005,
+    "T_sem": 6.000000000000005,
+    "ece_sem_before": 0.7488875684993608,
+    "ece_sem_after": 0.48972334778660037,
+    "ece_bin_before": 0.03654410224574218,
+    "ece_bin_after": 0.04269969899449272,
+    "baseline": {
+      "F1": 0.4815,
+      "Prec": 0.4114,
+      "Rec": 0.5804,
+      "Acc": 0.875,
+      "FP": 93,
+      "FN": 47
+    },
+    "csadf": {
+      "F1": 0.4815,
+      "Prec": 0.4114,
+      "Rec": 0.5804,
+      "Acc": 0.875,
+      "FP": 93,
+      "FN": 47
+    },
+    "cwdf": {
+      "F1": 0.4797,
+      "Prec": 0.4088,
+      "Rec": 0.5804,
+      "Acc": 0.8741,
+      "FP": 94,
+      "FN": 47
+    },
+    "mcnemar_csadf": {
+      "b": 0,
+      "c": 0,
+      "p": 1.0
+    },
+    "mcnemar_cwdf": {
+      "p": 1.0
+    },
+    "fig": "calibration_plot_reveal.png"
+  }
+}

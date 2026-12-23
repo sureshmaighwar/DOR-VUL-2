@@ -1,0 +1,10 @@
+torch
+transformers<4.40
+protobuf==3.20.3
+sentencepiece
+accelerate
+scikit-learn
+tqdm
+numpy
+matplotlib
+scipy
