@@ -1,276 +1,309 @@
 # C-SADF: Auditing and Calibrating Head Dissonance in DOR-Vul
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue?logo=python)](https://www.python.org/downloads/)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Paper](https://img.shields.io/badge/Paper-Result_Report-red?logo=arxiv)](Result_Report.pdf)
-[![DOI](https://img.shields.io/badge/DOI-10.1016%2Fj.neucom.2026.135164-blue?logo=elsevier)](https://doi.org/10.1016/j.neucom.2026.135164)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-> **A Trustworthiness Study of DOR-Vul** — Empirical calibration audit of the Semantic-Aware Decision Fusion (SADF) mechanism in distilled vulnerability detectors.
+An empirical trustworthiness audit of the Semantic-Aware Decision Fusion (SADF) mechanism in DOR-Vul, with a focus on probability calibration, post-hoc recalibration, and detection performance.
 
----
-
-## 📋 Table of Contents
+## Table of Contents
 
 - [Overview](#overview)
-- [Key Contributions](#key-contributions)
-- [Results Summary](#results-summary)
-- [Repository Structure](#repository-structure)
-- [Setup Guide](#setup-guide)
-  - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
-  - [Download Pre-trained Weights](#download-pre-trained-weights)
-- [Reproduction Steps](#reproduction-steps)
-  - [Step 1: Baseline Reproduction](#step-1-baseline-reproduction)
-  - [Step 2: Calibration Study (Temperature + CWDF)](#step-2-calibration-study-temperature--cwdf)
-  - [Step 3: Platt Scaling + λ Re-tuning](#step-3-platt-scaling--λ-re-tuning)
-- [Expected Output](#expected-output)
+- [Research Objective](#research-objective)
+- [Repository Contents](#repository-contents)
+- [Environment and Dependencies](#environment-and-dependencies)
+- [Data and Model Files](#data-and-model-files)
+- [Running Inference](#running-inference)
+- [Calibration Audit](#calibration-audit)
+- [Reported Results](#reported-results)
+- [Interpreting the Results](#interpreting-the-results)
+- [Limitations](#limitations)
 - [Citation](#citation)
 - [License](#license)
 - [Contact](#contact)
 
----
-
 ## Overview
 
-[DOR-Vul](https://github.com/csmuni/DOR-Vul) (Vafaei Moghadam & Giveki, *Neurocomputing* 2027) recently reported state-of-the-art vulnerability detection by distilling LLM reasoning into a compact CodeT5+ student. However, the original paper acknowledges a qualitative limitation—**head dissonance**—without quantifying its probabilistic root cause.
+DOR-Vul distills vulnerability-reasoning knowledge into a compact CodeT5+ student detector. Its SADF formulation combines a binary vulnerability probability with semantic/CWE-head confidence.
 
-This repository reproduces DOR-Vul's inference pipeline and conducts the **first empirical calibration audit** of its multi-head architecture. We demonstrate that the semantic (CWE) head is **severely miscalibrated** (ECE 0.50–0.75), and that post-hoc calibration via **Platt Scaling** reduces this to near-perfect levels (ECE < 0.02) — without retraining.
+This repository provides:
 
----
+- the DOR-Vul inference pipeline;
+- pre-computed per-sample predictions for the Devign and Reveal test splits;
+- a post-hoc calibration study for binary and semantic heads;
+- reliability plots; and
+- scripts for head-dissonance and fusion analysis.
 
-## Key Contributions
+The study does **not** retrain DOR-Vul. Temperature Scaling and Platt Scaling are fitted only to the calibration partition and evaluated on a separate held-out partition.
 
-| # | Contribution | Evidence |
-|---|---|---|
-| 1 | **Empirical audit** of DOR-Vul's calibration via Expected Calibration Error (ECE) | `contribution_results.json` |
-| 2 | **Two-stage calibration study**: Temperature Scaling vs. Platt Scaling | `final_contribution.py`, `advanced_contribution.py` |
-| 3 | **Honest negative result**: Calibration does not improve F1 (McNemar p > 0.05), exposing SADF's linear fusion as a structural bottleneck | Table 2 in report |
-| 4 | **Architectural diagnosis**: λ_fuse = 0.9 on Reveal renders the semantic head inert (10% weight) — the "semantic-aware" fusion is effectively binary-only | Section 5.2 in report |
+## Research Objective
 
----
+The audit examines whether:
 
-## Results Summary
+1. the binary and semantic heads are probabilistically calibrated;
+2. post-hoc calibration improves the semantic head's calibration;
+3. calibration improvements translate into better vulnerability detection;
+4. SADF's fusion behavior remains reliable for different class distributions; and
+5. observed detection differences are statistically distinguishable from the baseline.
 
-### Calibration Improvement (Semantic Head)
-
-| Dataset | Method | ECE (before) | ECE (after) | Reduction |
-|---|---|---:|---:|---:|
-| Devign | Temperature Scaling (T=6.0†) | 0.4962 | 0.1774 | **−64.3%** |
-| Devign | **Platt Scaling** (A=0.185, B=−0.916) | 0.4962 | **0.0171** | **−96.6%** |
-| Reveal | Temperature Scaling (T=6.0†) | 0.7489 | 0.4897 | −34.6% |
-| Reveal | **Platt Scaling** (A=0.921, B=−4.912) | 0.7489 | **0.0190** | **−97.5%** |
-
-† *Grid upper bound: scalar temperature saturates, proving single-parameter scaling is insufficient.*
-
-### Detection Performance (Held-Out, 50/50 Split, Seed 42)
-
-| Dataset | Method | F1 | Precision | Recall | FP | FN |
-|---|---|---:|---:|---:|---:|---:|
-| Devign | Baseline SADF (λ=0.65) | 0.6736 | 0.5366 | 0.9047 | 500 | 61 |
-| Devign | C-SADF (Platt) | **0.6804** | 0.5376 | **0.9266** | 510 | **47** |
-| Devign | CWDF (Dynamic λ) | 0.6772 | 0.5306 | **0.9359** | 530 | **41** |
-| Reveal | Baseline SADF (λ=0.90) | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
-| Reveal | C-SADF (Platt) | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
-| Reveal | CWDF (Dynamic λ) | 0.4797 | 0.4088 | 0.5804 | 94 | 47 |
-
-**McNemar's test**: Devign p = 0.540, Reveal p = 1.000 → F1 differences are **not statistically significant**. We report them as *maintained*, not *improved*.
-
----
-
-## Repository Structure
+## Repository Contents
 
 ```text
 DOR-VUL-2/
-├── README.md                              # You are here
-├── LICENSE                                # Apache 2.0
-├── requirements.txt                       # Python dependencies
-├── config.json                            # DOR-Vul inference configurations
-│
-├── inference.py                           # Original DOR-Vul inference (CPU-patched)
-├── final_contribution.py                  # Temperature Scaling + CWDF + held-out study
-├── advanced_contribution.py               # Platt Scaling + λ re-tuning
-│
+├── README.md
+├── LICENSE
+├── requirements.txt
+├── config.json
+├── inference.py
+├── final_contribution.py
+├── .gitignore
 ├── data/
-│   ├── devign_test_split.json             # Devign test split (2,724 samples)
-│   └── reveal_test_split.json             # Reveal test split (2,239 samples)
-│
-├── utils/
-│   └── decontaminate_train_set.py         # Asymmetric train-set decontamination
-│
-├── results/                               # Pre-computed outputs (for reproducibility)
+│   ├── devign_test_split.json
+│   └── reveal_test_split.json
+├── figures/
+│   ├── calibration_plot_devign.png
+│   └── calibration_plot_reveal.png
+├── results/
+│   ├── contribution_results_v2.json
 │   ├── detailed_predictions_devign.json
-│   ├── detailed_predictions_reveal.json
-│   ├── contribution_results.json
-│   └── advanced_results.json
-│
-└── figures/                               # Paper figures
-    ├── calibration_plot_devign.png
-    └── calibration_plot_reveal.png
+│   └── detailed_predictions_reveal.json
+└── utils/
+    └── decontaminate_train_set.py
 ```
 
-**Note**: Pre-trained weights (`.pt` files, ~853 MB each) are **not** included in this repository due to GitHub's 100 MB file limit. Download instructions are provided below.
+### Main Scripts
 
----
+| File | Purpose |
+|---|---|
+| `inference.py` | Loads DOR-Vul weights, preprocesses C/C++ samples, performs SADF inference, and optionally exports per-sample predictions. |
+| `final_contribution.py` | Fits Temperature Scaling and Platt Scaling, computes ECE and detection metrics, performs McNemar comparisons, and creates reliability plots. |
+| `config.json` | Defines the CodeT5+ backbone, dataset-specific CWE classes, fusion coefficients, and thresholds. |
+| `utils/decontaminate_train_set.py` | Removes normalized training snippets that occur in a test/validation set from CSV inputs. |
 
-## Setup Guide
+## Environment and Dependencies
 
-### Prerequisites
+Python 3.11 is recommended. A CUDA-enabled NVIDIA GPU is optional: `inference.py` selects CUDA when available and otherwise falls back to CPU.
 
-| Requirement | Minimum | Recommended |
-|---|---|---|
-| Python | 3.10 | **3.11** |
-| RAM | 8 GB | 16 GB |
-| Storage | 5 GB free | 10 GB free |
-| GPU | Not required | NVIDIA T4 (optional, for speed) |
-
-> ⚠️ **Important**: This repository runs on **CPU** by default. All `torch.cuda.*` calls in the original `inference.py` have been guarded with `torch.cuda.is_available()` checks.
-
-### Installation
+Create an isolated environment:
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/sureshmaighwar/DOR-VUL-2.git
-cd DOR-VUL-2
-
-# 2. (Recommended) Create a virtual environment
-python -m venv venv
-
-# On Windows:
-venv\Scripts\activate
-
-# On Linux/macOS:
-source venv/bin/activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
+python -m venv .venv
 ```
 
-### Download Pre-trained Weights
+Activate it:
 
-The pre-trained model weights are hosted on GitHub Releases. Download both files into the repository root:
+**Windows (PowerShell)**
 
-```bash
-# Devign weights (~853 MB)
-curl -LO https://github.com/csmuni/DOR-Vul/releases/download/v1.0/dorvul_devign_codet5p_220m.pt
-
-# Reveal weights (~853 MB)
-curl -LO https://github.com/csmuni/DOR-Vul/releases/download/v1.0/dorvul_reveal_codet5p_220m.pt
+```powershell
+.venv\Scripts\Activate.ps1
 ```
 
-Alternative download sources:
-
-- **Hugging Face**: [vafaeim/DOR-Vul](https://huggingface.co/vafaeim/DOR-Vul)
-- **Kaggle Models**: [DOR-Vul](https://www.kaggle.com/models/vafaeii/dor-vul)
-
----
-
-## Reproduction Steps
-
-### Step 1: Baseline Reproduction
-
-Reproduce the original DOR-Vul inference pipeline and generate detailed per-sample predictions:
+**Linux/macOS**
 
 ```bash
-# Devign dataset
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+The declared dependencies include PyTorch, Transformers, scikit-learn, SciPy, NumPy, Matplotlib, TQDM, Accelerate, SentencePiece, and Protocol Buffers.
+
+## Data and Model Files
+
+### Test splits
+
+`data/devign_test_split.json` and `data/reveal_test_split.json` are JSON arrays of samples. Each sample used by the inference pipeline contains:
+
+- `text`: C/C++ source code; and
+- `label`: binary ground-truth vulnerability label.
+
+Additional fields may be present or may be used for rationale generation. The scripts consume the `text` and `label` fields for the standard inference workflow.
+
+### Model weights
+
+The repository working tree may contain these checkpoint files:
+
+- `dorvul_devign_codet5p_220m.pt`
+- `dorvul_reveal_codet5p_220m.pt`
+
+Each checkpoint is approximately 894 MB. GitHub clone/download behavior can differ from a local working tree, and `.gitignore` excludes common PyTorch checkpoint extensions. If a checkpoint is not available locally, obtain the corresponding official DOR-Vul release/model asset and place it in the repository root.
+
+> Confirm the checkpoint architecture and provenance before using an external download. The checkpoint should be compatible with `Salesforce/codet5p-220m` and the dataset-specific model configuration in `config.json`.
+
+### Pre-computed predictions
+
+The JSON files in `results/` can be used directly with `final_contribution.py`:
+
+- `results/detailed_predictions_devign.json`
+- `results/detailed_predictions_reveal.json`
+
+Each record should contain at least:
+
+- `ground_truth`;
+- `binary_prob`; and
+- `semantic_conf`.
+
+## Running Inference
+
+Run Devign inference:
+
+```bash
 python inference.py \
-    --dataset devign \
-    --model_path dorvul_devign_codet5p_220m.pt \
-    --test_data data/devign_test_split.json \
-    --batch_size 2
-
-# Reveal dataset
-python inference.py \
-    --dataset reveal \
-    --model_path dorvul_reveal_codet5p_220m.pt \
-    --test_data data/reveal_test_split.json \
-    --batch_size 2
+  --dataset devign \
+  --model_path dorvul_devign_codet5p_220m.pt \
+  --test_data data/devign_test_split.json \
+  --batch_size 2 \
+  --output_json results/detailed_predictions_devign.json
 ```
 
-**Expected output**:
+Run Reveal inference:
 
-- `detailed_predictions_devign.json` — per-sample predictions with `binary_prob`, `semantic_conf`, `fused_score`
-- `detailed_predictions_reveal.json` — same for Reveal
-- Console output showing F1, Precision, Recall, Accuracy
+```bash
+python inference.py \
+  --dataset reveal \
+  --model_path dorvul_reveal_codet5p_220m.pt \
+  --test_data data/reveal_test_split.json \
+  --batch_size 2 \
+  --output_json results/detailed_predictions_reveal.json
+```
 
-> ⏱️ **Runtime on CPU** (Intel HD 520): ~1 hour 15 minutes per dataset. On NVIDIA T4 GPU: ~2 minutes.
+On Windows Command Prompt, replace the line-continuation character `\` with `^`, or run the command on one line.
 
-### Step 2: Calibration Study (Temperature + CWDF)
+Useful arguments:
 
-Run the held-out 50/50 calibration study with Temperature Scaling and Confidence-Weighted Dynamic Fusion:
+| Argument | Default | Description |
+|---|---:|---|
+| `--dataset` | required | `devign` or `reveal` |
+| `--model_path` | required | Path to the compatible `.pt` checkpoint |
+| `--test_data` | required | JSON test split |
+| `--config` | `config.json` | Pipeline configuration |
+| `--batch_size` | `16` | Inference batch size |
+| `--show_rationales` | `0` | Number of balanced rationale samples; values greater than zero activate rationale mode |
+| `--output_json` | none | Optional per-sample prediction output |
+
+For long runs, reduce `--batch_size` if GPU memory is insufficient. Runtime depends strongly on CPU/GPU hardware and software configuration.
+
+### Rationale generation
+
+Rationale mode can be activated by requesting a positive number of samples:
+
+```bash
+python inference.py --dataset devign --model_path dorvul_devign_codet5p_220m.pt --test_data data/devign_test_split.json --show_rationales 10
+```
+
+Rationale mode selects balanced vulnerable and safe samples and prints generated rationales; it does not export JSON predictions.
+
+## Calibration Audit
+
+The consolidated audit reads the prediction files in `results/` and writes `results/contribution_results_v2.json` plus the reliability figures in `figures/`.
 
 ```bash
 python final_contribution.py
 ```
 
-**What this script does**:
-
-1. Splits each test set 50/50 (seed 42): calibration partition + evaluation partition
-2. Fits Temperature Scaling parameter `T` on calibration partition (grid search `T ∈ [0.5, 6.0]`)
-3. Applies calibration to evaluation partition
-4. Computes ECE before/after for both binary and semantic heads
-5. Evaluates three methods: Baseline SADF, C-SADF (Temperature), CWDF (Dynamic λ)
-6. Runs McNemar's test for statistical significance
-7. Generates reliability diagrams: `calibration_plot_devign.png`, `calibration_plot_reveal.png`
-8. Saves results to `contribution_results.json`
-
-### Step 3: Platt Scaling + λ Re-tuning
-
-Run the advanced calibration study with Platt Scaling (two-parameter logistic regression):
-
-```bash
-python advanced_contribution.py
-```
-
-**What this script does**:
-
-1. Fits Platt Scaling parameters `(A, B)` via L-BFGS-B optimization on calibration partition
-2. Re-tunes the fusion weight `λ` on calibrated probabilities
-3. Reports ECE reduction and detection metrics
-4. Saves results to `advanced_results.json`
-
----
-
-## Expected Output
-
-After running all three steps, your console should show:
+Default input arguments:
 
 ```text
-======================================================================
- DATASET: DEVIGN  (mode=HELDOUT, eval N=1362)
-======================================================================
- [Platt Scaling] Semantic ECE: 0.4962 -> 0.0171  (96.6% reduction)
- [Params] A_sem=0.185, B_sem=-0.916
- [Fusion Re-tuning] Original λ=0.65 -> New Optimal λ=0.10
-----------------------------------------------------------------------
- Method               F1       Prec     Rec      FP     FN
- Baseline SADF        0.6736   0.5366   0.9047   500    61
- C-SADF (Platt)       0.6804   0.5376   0.9266   510    47
- CWDF (Dynamic λ)     0.6772   0.5306   0.9359   530    41
-----------------------------------------------------------------------
- McNemar C-SADF vs Baseline: fixes=14 breaks=10 p=0.540 (NOT significant)
-
-======================================================================
- DATASET: REVEAL  (mode=HELDOUT, eval N=1120)
-======================================================================
- [Platt Scaling] Semantic ECE: 0.7489 -> 0.0190  (97.5% reduction)
- [Params] A_sem=0.921, B_sem=-4.912
- [Fusion Re-tuning] Original λ=0.90 -> New Optimal λ=0.85
-----------------------------------------------------------------------
- Method               F1       Prec     Rec      FP     FN
- Baseline SADF        0.4815   0.4114   0.5804   93     47
- C-SADF (Platt)       0.4815   0.4114   0.5804   93     47
- CWDF (Dynamic λ)     0.4797   0.4088   0.5804   94     47
-----------------------------------------------------------------------
- McNemar C-SADF vs Baseline: fixes=0 breaks=0 p=1.000 (no-op)
+--devign_test results/detailed_predictions_devign.json
+--reveal_test results/detailed_predictions_reveal.json
+--alpha 0.30
 ```
 
----
+Custom paths can be supplied:
+
+```bash
+python final_contribution.py \
+  --devign_test results/detailed_predictions_devign.json \
+  --reveal_test results/detailed_predictions_reveal.json \
+  --alpha 0.30
+```
+
+### Evaluation protocol
+
+For each dataset, `final_contribution.py`:
+
+1. loads per-sample ground truth and binary/semantic probabilities;
+2. creates deterministic calibration and evaluation partitions with `RandomState(42)`;
+3. fits calibration parameters on the calibration partition;
+4. applies calibrated probabilities to the evaluation partition;
+5. computes positive-class Expected Calibration Error (ECE) with 10 bins;
+6. tunes F1 thresholds on the calibration partition;
+7. evaluates SADF variants on the held-out partition;
+8. compares predictions with McNemar tests; and
+9. writes the JSON report and reliability plots.
+
+Temperature Scaling uses a scalar temperature grid, while Platt Scaling fits an affine transformation in logit space.
+
+## Reported Results
+
+The following values are from `results/contribution_results_v2.json`.
+
+### Semantic-head calibration
+
+| Dataset | Method | ECE before | ECE after |
+|---|---|---:|---:|
+| Devign | Temperature Scaling | 0.4962 | 0.1774 |
+| Devign | Platt Scaling | 0.4962 | 0.0290 |
+| Reveal | Temperature Scaling | 0.7489 | 0.4897 |
+| Reveal | Platt Scaling | 0.7489 | 0.0266 |
+
+The Devign semantic temperature reaches the configured grid boundary (`T = 6.0`). The fitted scalar temperature is therefore reported rather than interpreted as a globally optimized solution.
+
+### Held-out detection performance
+
+| Dataset | Method | F1 | Precision | Recall | FP | FN |
+|---|---|---:|---:|---:|---:|---:|
+| Devign | Baseline SADF | 0.6736 | 0.5366 | 0.9047 | 500 | 61 |
+| Devign | C-SADF (Temperature) | 0.6804 | 0.5376 | 0.9266 | 510 | 47 |
+| Devign | C-SADF (Platt) | 0.6778 | 0.5364 | 0.9203 | 509 | 51 |
+| Devign | CWDF (Platt + dynamic λ) | 0.6796 | 0.5361 | 0.9281 | 514 | 46 |
+| Reveal | Baseline SADF | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
+| Reveal | C-SADF (Temperature) | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
+| Reveal | C-SADF (Platt) | 0.4462 | 0.4029 | 0.5000 | 83 | 56 |
+| Reveal | CWDF (Platt + dynamic λ) | 0.4488 | 0.4014 | 0.5089 | 85 | 55 |
+
+Reported held-out partitions contain 1,362 samples for Devign and 1,120 for Reveal. Calibration partitions contain 1,362 samples for Devign and 1,119 for Reveal in the current report.
+
+### Thresholds and fitted parameters
+
+The calibration script tunes thresholds on the calibration partition:
+
+| Dataset | Baseline | Temperature | Platt |
+|---|---:|---:|---:|
+| Devign | 0.66 | 0.54 | 0.35 |
+| Reveal | 0.62 | 0.58 | 0.30 |
+
+The `config.json` paper thresholds are 0.65 for Devign and 0.60 for Reveal.
+
+## Interpreting the Results
+
+- Platt Scaling substantially reduces the semantic-head ECE on both datasets.
+- Improved calibration does not consistently improve downstream classification.
+- On Reveal, Platt-calibrated C-SADF is associated with lower F1 and recall in the reported evaluation.
+- The reported Reveal fusion coefficient λ = 0.90 gives the binary head substantial weight under the study's linear fusion formulation.
+- McNemar p-values in the report do not establish statistically significant improvements at α = 0.05.
+- Detection and calibration conclusions should therefore be separated: calibration quality is not, by itself, evidence of better operational detection.
+
+## Limitations
+
+- Calibration and detection fusion are studied post hoc; model heads are not retrained.
+- The reported protocol uses a deterministic 50/50 calibration/evaluation split with seed 42.
+- Results depend on the supplied prediction files, checkpoint behavior, preprocessing, and script implementation.
+- ECE is a finite-bin approximation and can change with binning choices.
+- Threshold tuning on the calibration partition can introduce optimism if the protocol is not replicated carefully.
+- Reveal is imbalanced, so F1 and recall should be interpreted together with precision and confusion counts.
+- Runtime and hardware observations may differ substantially across environments.
+- The repository's included outputs should be treated as study artifacts unless independently regenerated and validated.
 
 ## Citation
 
-If you use this code or findings in your research, please cite both the original DOR-Vul paper and this calibration audit:
+If you use this repository or its empirical calibration analysis, cite the original DOR-Vul work and this repository consistently.
 
-**Original DOR-Vul Paper:**
+### Original DOR-Vul Paper
 
 ```bibtex
 @article{vafaei2027dorvul,
@@ -280,51 +313,33 @@ If you use this code or findings in your research, please cite both the original
   volume  = {707},
   pages   = {135164},
   year    = {2027},
-  issn    = {0925-2312},
   doi     = {10.1016/j.neucom.2026.135164}
 }
 ```
 
-**This Calibration Audit:**
+### C-SADF Calibration Audit
+
+Add the repository's final publication/preprint citation if available. For an interim repository citation, use:
 
 ```bibtex
-@misc{kumar2026csadf,
-  title   = {Auditing and Calibrating Head Dissonance in Distilled Vulnerability Detectors: A Trustworthiness Study of DOR-Vul},
-  author  = {Suresh Kumar},
-  year    = {2026},
-  howpublished = {\url{https://github.com/sureshmaighwar/DOR-VUL-2}},
-  note    = {Empirical calibration audit with Platt Scaling reducing semantic ECE by 96-97\%}
+@misc{csadf_dorvul_repository,
+  title        = {C-SADF: Auditing and Calibrating Head Dissonance in DOR-Vul},
+  author       = {Suresh Kumar},
+  year         = {2026},
+  howpublished = {\url{https://github.com/sureshmaighwar/DOR-VUL-2}}
 }
 ```
 
----
-
 ## License
 
-This project is licensed under the **Apache License 2.0** — see the [LICENSE](LICENSE) file for details.
-
-The original DOR-Vul code and weights remain under their respective licenses (Apache 2.0).
-
----
+Licensed under the Apache License 2.0. See [LICENSE](LICENSE).
 
 ## Contact
 
 **Suresh Kumar**  
 Department of Software Engineering  
-FAST-NUCES, Chiniot-Faisalabad Campus  
-📧 sureshmaighwar@gmail.com  
-🔗 [GitHub](https://github.com/sureshmaighwar) | [LinkedIn](https://linkedin.com/in/sureshkumarbarach)
+FAST-NUCES, Chiniot-Faisalabad Campus
 
----
-
-### Key Improvements Made
-
-1. **Clear identity**: Explicitly states this is a calibration audit of DOR-Vul, not the original repo
-2. **Results-first**: Key findings visible immediately (ECE reduction table, detection metrics)
-3. **Professional badges**: Python version, license, paper link, DOI
-4. **Complete setup guide**: Prerequisites table, venv instructions, weight download commands
-5. **Step-by-step reproduction**: Three clear steps with expected output
-6. **Proper structure**: TOC, sections, tables, code blocks
-7. **Honest reporting**: McNemar p-values, "not significant" labels, no overclaiming
-8. **Dual citation**: Both original paper and this work
-9. **Contact info**: Professional footer with all links
+- Email: [sureshmaighwar@gmail.com](mailto:sureshmaighwar@gmail.com)
+- GitHub: [sureshmaighwar](https://github.com/sureshmaighwar)
+- LinkedIn: [Suresh Kumar](https://linkedin.com/in/sureshmaighwar)

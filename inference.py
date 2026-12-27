@@ -30,16 +30,32 @@ logging.getLogger("transformers").setLevel(logging.ERROR)
 logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
 
 
-# XAI utilities
+# ==================== XAI UTILITIES (CPU/GPU SAFE) ====================
 class TTFTProcessor(LogitsProcessor):
-    def __init__(self):
+    """
+    Tracks Time-To-First-Token during generation.
+    On CUDA: uses torch.cuda.Event for precise GPU timing.
+    On CPU:  uses time.perf_counter() for wall-clock timing.
+    """
+    def __init__(self, device):
         self.first_call = True
-        self.ttft_event = torch.cuda.Event(enable_timing=True)
         self.recorded = False
+        self.device = device
+        
+        if device.type == "cuda":
+            self.ttft_event = torch.cuda.Event(enable_timing=True)
+            self._ttft_wall = None
+        else:
+            self.ttft_event = None
+            self._ttft_wall = None
 
     def __call__(self, input_ids, scores):
         if self.first_call:
-            self.ttft_event.record()
+            if self.device.type == "cuda":
+                self.ttft_event.record()
+            else:
+                import time as _time
+                self._ttft_wall = _time.perf_counter()
             self.first_call = False
             self.recorded = True
         return scores
@@ -173,26 +189,36 @@ class MultiTaskModel(nn.Module):
         return logits_binary, logits_cwe
 
 
-# Evaluation and fusion logic
+# ==================== EVALUATION AND FUSION LOGIC (CPU/GPU SAFE + JSON EXPORT) ====================
 def semantic_aware_decision_fusion(
-    model, loader, device, lambda_fuse, threshold, num_samples, tok_latency_ms
+    model, loader, device, lambda_fuse, threshold, num_samples, tok_latency_ms,
+    raw_samples=None, output_json=None
 ):
     model.eval()
     y_true, y_bin_probs, y_sem_conf = [], [], []
+    detailed_results = []
+    sample_idx = 0
 
-    print("[INFO] Executing GPU warmup...")
+    # ---- GPU warmup (guarded for CPU) ----
+    print("[INFO] Executing warmup...")
     dummy_ids = torch.zeros((1, 512), dtype=torch.long, device=device)
     dummy_mask = torch.ones((1, 512), dtype=torch.long, device=device)
     with torch.no_grad():
         _ = model(dummy_ids, dummy_mask)
-    torch.cuda.synchronize()
+    if device.type == "cuda":
+        torch.cuda.synchronize()
 
-    start_event = torch.cuda.Event(enable_timing=True)
-    end_event = torch.cuda.Event(enable_timing=True)
+    # ---- Timing: cuda.Event on GPU, perf_counter on CPU ----
+    if device.type == "cuda":
+        start_event = torch.cuda.Event(enable_timing=True)
+        end_event = torch.cuda.Event(enable_timing=True)
+        start_event.record()
+    else:
+        import time as _time
+        start_wall = _time.perf_counter()
 
     print("[INFO] Executing Semantic-Aware Decision Fusion (SADF) Pipeline...")
 
-    start_event.record()
     with torch.no_grad():
         for batch in tqdm(loader, desc="[INFO] Inference", unit="batch"):
             ids = batch["input_ids"].to(device)
@@ -204,15 +230,47 @@ def semantic_aware_decision_fusion(
             probs_cwe = torch.sigmoid(logits_cwe)
             max_conf, _ = torch.max(probs_cwe, dim=1)
 
-            y_true.extend(batch["label_bin"].cpu().numpy())
-            y_bin_probs.extend(probs_bin.cpu().numpy())
-            y_sem_conf.extend(max_conf.cpu().numpy())
+            batch_true = batch["label_bin"].cpu().numpy()
+            batch_bin = probs_bin.cpu().numpy()
+            batch_sem = max_conf.cpu().numpy()
+            batch_cwe_logits = logits_cwe.cpu().numpy()
 
-    end_event.record()
-    torch.cuda.synchronize()
+            y_true.extend(batch_true)
+            y_bin_probs.extend(batch_bin)
+            y_sem_conf.extend(batch_sem)
 
-    total_det_latency_ms = start_event.elapsed_time(end_event)
-    avg_det_latency_ms = total_det_latency_ms / num_samples
+            # ---- Save per-sample details (for JSON export) ----
+            if output_json is not None and raw_samples is not None:
+                for i in range(len(batch_true)):
+                    fused = (lambda_fuse * batch_bin[i]) + ((1 - lambda_fuse) * batch_sem[i])
+                    pred = 1 if fused > threshold else 0
+
+                    code_snippet = ""
+                    if sample_idx < len(raw_samples):
+                        code_snippet = str(raw_samples[sample_idx].get("text", ""))[:300]
+
+                    detailed_results.append({
+                        "index": sample_idx,
+                        "binary_prob": float(batch_bin[i]),
+                        "semantic_conf": float(batch_sem[i]),
+                        "fused_score": float(fused),
+                        "prediction": int(pred),
+                        "ground_truth": int(batch_true[i]),
+                        "cwe_logits": batch_cwe_logits[i].tolist(),
+                        "code_preview": code_snippet,
+                    })
+                    sample_idx += 1
+
+    # ---- Compute elapsed time (GPU vs CPU) ----
+    if device.type == "cuda":
+        end_event.record()
+        torch.cuda.synchronize()
+        total_det_latency_ms = start_event.elapsed_time(end_event)
+    else:
+        elapsed_wall = (_time.perf_counter() - start_wall) * 1000
+        total_det_latency_ms = elapsed_wall
+
+    avg_det_latency_ms = total_det_latency_ms / max(num_samples, 1)
     end_to_end_latency_ms = tok_latency_ms + avg_det_latency_ms
 
     y_true = np.array(y_true)
@@ -240,11 +298,23 @@ def semantic_aware_decision_fusion(
     print(f"Total Inference (E2E): {end_to_end_latency_ms:.2f} ms/sample")
     print("=" * 60 + "\n")
 
+    # ---- JSON export ----
+    if output_json is not None:
+        os.makedirs(os.path.dirname(output_json) or ".", exist_ok=True)
+        with open(output_json, "w", encoding="utf-8") as f:
+            json.dump(detailed_results, f, indent=2, ensure_ascii=False)
+        print(f"[SUCCESS] Detailed predictions saved to: {output_json}")
+        print(f"[INFO] Total records saved: {len(detailed_results)}")
 
-# Rationale generation logic
+
+# ==================== RATIONALE GENERATION (CPU/GPU SAFE) ====================
 def generate_rationale_samples(
     model, loader, raw_samples, tokenizer, device, config_model, gen_config
 ):
+    """
+    Generate vulnerability rationales using beam search.
+    Works on both CPU and GPU with proper timing instrumentation.
+    """
     model.eval()
     base_model = model.module if isinstance(model, nn.DataParallel) else model
 
@@ -257,7 +327,8 @@ def generate_rationale_samples(
     total_gen_ms = 0.0
     num_batches = 0
 
-    print("[INFO] Executing GPU warmup for generation...")
+    # ---- GPU warmup (guarded for CPU) ----
+    print("[INFO] Executing warmup for generation...")
     dummy_ids = torch.zeros((1, 16), dtype=torch.long, device=device)
     dummy_mask = torch.ones((1, 16), dtype=torch.long, device=device)
     with torch.no_grad():
@@ -267,10 +338,16 @@ def generate_rationale_samples(
             max_new_tokens=2,
             num_beams=gen_config.get("num_beams", 4),
         )
-    torch.cuda.synchronize()
+    if device.type == "cuda":
+        torch.cuda.synchronize()
 
-    start_event = torch.cuda.Event(enable_timing=True)
-    end_event = torch.cuda.Event(enable_timing=True)
+    # ---- Timing setup (CPU vs GPU) ----
+    if device.type == "cuda":
+        start_event = torch.cuda.Event(enable_timing=True)
+        end_event = torch.cuda.Event(enable_timing=True)
+    else:
+        start_event = None
+        end_event = None
 
     print(f"[INFO] Generating rationales using Beam Search...")
 
@@ -279,11 +356,18 @@ def generate_rationale_samples(
         mask = batch["attention_mask"].to(device)
         labels = batch["label_bin"].to(device)
 
-        ttft_tracker = TTFTProcessor()
+        ttft_tracker = TTFTProcessor(device)
         processors = LogitsProcessorList([ttft_tracker])
 
         try:
-            start_event.record()
+            # Start timing
+            if device.type == "cuda":
+                start_event.record()
+            else:
+                import time as _time
+                start_wall = _time.perf_counter()
+
+            # Generate rationales
             gen_ids = base_model.t5.generate(
                 input_ids=ids,
                 attention_mask=mask,
@@ -295,18 +379,35 @@ def generate_rationale_samples(
                 early_stopping=True,
                 logits_processor=processors,
             )
-            end_event.record()
-            torch.cuda.synchronize()
 
+            # End timing
+            if device.type == "cuda":
+                end_event.record()
+                torch.cuda.synchronize()
+            else:
+                end_wall = _time.perf_counter()
+
+            # Accumulate TTFT (Time To First Token)
             if ttft_tracker.recorded:
-                total_ttft_ms += start_event.elapsed_time(ttft_tracker.ttft_event)
-            total_gen_ms += start_event.elapsed_time(end_event)
+                if device.type == "cuda":
+                    total_ttft_ms += start_event.elapsed_time(ttft_tracker.ttft_event)
+                else:
+                    total_ttft_ms += (ttft_tracker._ttft_wall - start_wall) * 1000
+
+            # Accumulate total generation time
+            if device.type == "cuda":
+                total_gen_ms += start_event.elapsed_time(end_event)
+            else:
+                total_gen_ms += (end_wall - start_wall) * 1000
+
             num_batches += 1
 
+            # Get binary predictions
             with torch.no_grad():
                 logits_bin, _ = model(ids, mask)
                 preds_bin = torch.argmax(logits_bin, dim=1)
 
+            # Decode and store results
             all_generated_texts.extend(
                 tokenizer.batch_decode(gen_ids, skip_special_tokens=True)
             )
@@ -315,14 +416,16 @@ def generate_rationale_samples(
 
         except RuntimeError as e:
             if "out of memory" in str(e).lower():
-                print(f"\n[FATAL] CUDA Out Of Memory during generation.")
+                print(f"\n[FATAL] Out Of Memory during generation.")
                 print(f"        Action Required: Decrease batch_size or num_beams")
                 sys.exit(1)
             raise e
 
-    avg_ttft_ms = total_ttft_ms / num_samples
-    avg_gen_ms = total_gen_ms / num_samples
+    # Compute averages
+    avg_ttft_ms = total_ttft_ms / max(num_samples, 1)
+    avg_gen_ms = total_gen_ms / max(num_samples, 1)
 
+    # Print qualitative results
     print("\n" + "=" * 80)
     print(f"{'QUALITATIVE CASE STUDIES':^80}")
     print("=" * 80)
@@ -352,8 +455,7 @@ def generate_rationale_samples(
     print(f"          Time To First Token (TTFT) : {avg_ttft_ms:.2f} ms/sample")
     print(f"          Total Generation Time      : {avg_gen_ms:.2f} ms/sample\n")
 
-
-# Main execution
+# ==================== MAIN EXECUTION ====================
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DOR-Vul Inference Pipeline")
     parser.add_argument(
@@ -364,7 +466,7 @@ if __name__ == "__main__":
         help="Target dataset config name",
     )
     parser.add_argument(
-        "--model_path", type=str, required=True, help="Path to the trained .bin weights"
+        "--model_path", type=str, required=True, help="Path to the trained .pt weights"
     )
     parser.add_argument(
         "--test_data", type=str, required=True, help="Path to the test JSON file"
@@ -384,8 +486,15 @@ if __name__ == "__main__":
         default=0,
         help="If > 0, skips evaluation and generates N rationales",
     )
+    parser.add_argument(
+        "--output_json",
+        type=str,
+        default=None,
+        help="Path to save detailed per-sample predictions JSON (e.g. results/detailed_predictions_devign.json)",
+    )
     args = parser.parse_args()
 
+    # ---- Load config ----
     try:
         with open(args.config, "r") as f:
             config_full = json.load(f)
@@ -405,6 +514,7 @@ if __name__ == "__main__":
         print(f"[ERROR] Missing required configuration key: {str(e)}")
         sys.exit(1)
 
+    # ---- Device (CPU/GPU auto-detect) ----
     device = torch.device(
         sys_config["device_preference"] if torch.cuda.is_available() else "cpu"
     )
@@ -414,6 +524,7 @@ if __name__ == "__main__":
         print("[ERROR] Strict Policy: Only JSON format is supported.")
         sys.exit(1)
 
+    # ---- Load dataset ----
     print(f"[INFO] Loading {args.dataset.upper()} Dataset...")
     try:
         with open(args.test_data, "r") as f:
@@ -429,6 +540,7 @@ if __name__ == "__main__":
         print(f"[ERROR] Failed to parse dataset '{args.test_data}': {str(e)}")
         sys.exit(1)
 
+    # ---- Load tokenizer ----
     try:
         tokenizer = AutoTokenizer.from_pretrained(
             model_config["backbone"], trust_remote_code=True
@@ -439,6 +551,7 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
+    # ---- Construct model ----
     print("[INFO] Constructing Computational Graph...")
     try:
         model = MultiTaskModel(
@@ -451,6 +564,7 @@ if __name__ == "__main__":
         print(f"[ERROR] Failed to construct model: {str(e)}")
         sys.exit(1)
 
+    # ---- Load weights ----
     print("[INFO] Loading Model Weights...")
     try:
         state = torch.load(args.model_path, map_location=device, weights_only=False)
@@ -472,6 +586,7 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
+    # ---- XAI Mode (rationale generation) ----
     if args.show_rationales > 0:
         print(
             f"[INFO] XAI Mode Activated: Selecting {args.show_rationales} balanced samples. Bypassing global evaluation."
@@ -508,6 +623,8 @@ if __name__ == "__main__":
             config_model=model_config,
             gen_config=gen_config,
         )
+
+    # ---- Evaluation Mode ----
     else:
         print("[INFO] Pre-processing Evaluation Data...")
         t0 = time.perf_counter()
@@ -531,4 +648,6 @@ if __name__ == "__main__":
             threshold=data_config["optimal_threshold"],
             num_samples=len(test_raw),
             tok_latency_ms=tok_latency_ms,
+            raw_samples=test_raw,
+            output_json=args.output_json,
         )
