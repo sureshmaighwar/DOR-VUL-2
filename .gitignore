@@ -49,3 +49,5 @@ predictions/
 *.swo
 .DS_Store
 Thumbs.db
+
+main.tex

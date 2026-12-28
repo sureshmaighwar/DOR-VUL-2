@@ -90,7 +90,7 @@ def metrics(y, pred):
 
 def tune_threshold(y, fused, grid=None):
     if grid is None:
-        grid = np.arange(0.30, 0.80, 0.01)
+        grid = np.arange(0.05, 0.95, 0.01)
     best_t, best_f = 0.5, -1.0
     for t in grid:
         f = f1_score(y, (fused > t).astype(int), zero_division=0)

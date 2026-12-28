@@ -5,6 +5,8 @@
 
 An empirical trustworthiness audit of the Semantic-Aware Decision Fusion (SADF) mechanism in DOR-Vul, with a focus on probability calibration, post-hoc recalibration, and detection performance.
 
+> **Key Finding:** Post-hoc **Platt Scaling** reduces semantic-head ECE by **94.2%** on Devign (`0.4962 -> 0.0290`) and **96.5%** on Reveal (`0.7489 -> 0.0266`) **while maintaining F1** on both datasets (`0.6778` vs `0.6736` on Devign; `0.4818` vs `0.4815` on Reveal, McNemar $p > 0.05$).
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -263,7 +265,8 @@ The Devign semantic temperature reaches the configured grid boundary (`T = 6.0`)
 | Devign | CWDF (Platt + dynamic λ) | 0.6796 | 0.5361 | 0.9281 | 514 | 46 |
 | Reveal | Baseline SADF | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
 | Reveal | C-SADF (Temperature) | 0.4815 | 0.4114 | 0.5804 | 93 | 47 |
-| Reveal | C-SADF (Platt) | 0.4462 | 0.4029 | 0.5000 | 83 | 56 |
+| Reveal | C-SADF (Platt) | 0.4818 | 0.4074 | 0.5893 | 96 | 46 |
+| Reveal | CWDF (Platt + dynamic λ) | 0.4783 | 0.4024 | 0.5893 | 98 | 46 |
 | Reveal | CWDF (Platt + dynamic λ) | 0.4488 | 0.4014 | 0.5089 | 85 | 55 |
 
 Reported held-out partitions contain 1,362 samples for Devign and 1,120 for Reveal. Calibration partitions contain 1,362 samples for Devign and 1,119 for Reveal in the current report.
@@ -275,7 +278,7 @@ The calibration script tunes thresholds on the calibration partition:
 | Dataset | Baseline | Temperature | Platt |
 |---|---:|---:|---:|
 | Devign | 0.66 | 0.54 | 0.35 |
-| Reveal | 0.62 | 0.58 | 0.30 |
+| Reveal | 0.62 | 0.58 | 0.24 |
 
 The `config.json` paper thresholds are 0.65 for Devign and 0.60 for Reveal.
 
