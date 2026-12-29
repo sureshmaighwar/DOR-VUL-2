@@ -1,152 +1,989 @@
 {
   "devign": {
-    "dataset": "devign",
-    "mode": "HELDOUT",
-    "eval_N": 1362,
-    "cal_N": 1362,
-    "lambda_fuse": 0.65,
-    "tau_paper": 0.65,
-    "thresholds": {
-      "base": 0.6600000000000001,
-      "temp": 0.5400000000000001,
-      "platt": 0.35000000000000003
+    "methods": {
+      "Baseline SADF": {
+        "F1_mean": 0.6642,
+        "F1_std": 0.0046,
+        "Prec_mean": 0.5166,
+        "Prec_std": 0.0103,
+        "Rec_mean": 0.9316,
+        "Rec_std": 0.0312,
+        "Acc_mean": 0.5706,
+        "Acc_std": 0.0158,
+        "FP_mean": 542.4,
+        "FP_std": 39.1413,
+        "FN_mean": 42.5,
+        "FN_std": 19.352,
+        "tau_mean": 0.634,
+        "tau_std": 0.0259,
+        "ECE_bin_mean": 0.1344,
+        "ECE_bin_std": 0.0037,
+        "Brier_bin_mean": 0.2336,
+        "Brier_bin_std": 0.0029,
+        "NLL_bin_mean": 0.6571,
+        "NLL_bin_std": 0.0062,
+        "ECE_sem_mean": 0.5103,
+        "ECE_sem_std": 0.0005,
+        "Brier_sem_mean": 0.5077,
+        "Brier_sem_std": 0.0007,
+        "NLL_sem_mean": 2.0035,
+        "NLL_sem_std": 0.0086,
+        "ECE_fused_mean": 0.264,
+        "ECE_fused_std": 0.0019,
+        "Brier_fused_mean": 0.292,
+        "Brier_fused_std": 0.0023,
+        "NLL_fused_mean": 0.7893,
+        "NLL_fused_std": 0.0053
+      },
+      "C-SADF (Temp)": {
+        "F1_mean": 0.6651,
+        "F1_std": 0.0053,
+        "Prec_mean": 0.5175,
+        "Prec_std": 0.0107,
+        "Rec_mean": 0.9316,
+        "Rec_std": 0.0255,
+        "Acc_mean": 0.5722,
+        "Acc_std": 0.0167,
+        "FP_mean": 540.2,
+        "FP_std": 36.6115,
+        "FN_mean": 42.5,
+        "FN_std": 15.8061,
+        "tau_mean": 0.528,
+        "tau_std": 0.0175,
+        "ECE_bin_mean": 0.1214,
+        "ECE_bin_std": 0.0033,
+        "Brier_bin_mean": 0.2319,
+        "Brier_bin_std": 0.0023,
+        "NLL_bin_mean": 0.6545,
+        "NLL_bin_std": 0.0044,
+        "ECE_sem_mean": 0.1919,
+        "ECE_sem_std": 0.0005,
+        "Brier_sem_mean": 0.2836,
+        "Brier_sem_std": 0.0004,
+        "NLL_sem_mean": 0.7635,
+        "NLL_sem_std": 0.0009,
+        "ECE_fused_mean": 0.1529,
+        "ECE_fused_std": 0.0032,
+        "Brier_fused_mean": 0.2456,
+        "Brier_fused_std": 0.0014,
+        "NLL_fused_mean": 0.6836,
+        "NLL_fused_std": 0.0028,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.76953125,
+          "ttest_p": 0.41340027082659014
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 1.6113424339627645e-29
+        },
+        "mcnemar_seed42": {
+          "b": 2,
+          "c": 2,
+          "p": 0.6170750774519738
+        }
+      },
+      "C-SADF (Platt)": {
+        "F1_mean": 0.6643,
+        "F1_std": 0.0056,
+        "Prec_mean": 0.5183,
+        "Prec_std": 0.0105,
+        "Rec_mean": 0.9261,
+        "Rec_std": 0.0278,
+        "Acc_mean": 0.5733,
+        "Acc_std": 0.016,
+        "FP_mean": 535.3,
+        "FP_std": 36.6698,
+        "FN_mean": 45.9,
+        "FN_std": 17.2463,
+        "tau_mean": 0.341,
+        "tau_std": 0.0251,
+        "ECE_bin_mean": 0.0367,
+        "ECE_bin_std": 0.0097,
+        "Brier_bin_mean": 0.2156,
+        "Brier_bin_std": 0.0034,
+        "NLL_bin_mean": 0.6157,
+        "NLL_bin_std": 0.0073,
+        "ECE_sem_mean": 0.0161,
+        "ECE_sem_std": 0.0063,
+        "Brier_sem_mean": 0.2469,
+        "Brier_sem_std": 0.0007,
+        "NLL_sem_mean": 0.687,
+        "NLL_sem_std": 0.0013,
+        "ECE_fused_mean": 0.0425,
+        "ECE_fused_std": 0.006,
+        "Brier_fused_mean": 0.2193,
+        "Brier_fused_std": 0.0018,
+        "NLL_fused_mean": 0.6276,
+        "NLL_fused_std": 0.0035,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.322265625,
+          "ttest_p": 0.9096591250196485
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 9.686400089798713e-19
+        },
+        "mcnemar_seed42": {
+          "b": 12,
+          "c": 7,
+          "p": 0.3587953578869416
+        }
+      },
+      "Isotonic Regression": {
+        "F1_mean": 0.6612,
+        "F1_std": 0.0061,
+        "Prec_mean": 0.5165,
+        "Prec_std": 0.0086,
+        "Rec_mean": 0.9201,
+        "Rec_std": 0.0361,
+        "Acc_mean": 0.5703,
+        "Acc_std": 0.0126,
+        "FP_mean": 535.6,
+        "FP_std": 36.8305,
+        "FN_mean": 49.6,
+        "FN_std": 22.4212,
+        "tau_mean": 0.375,
+        "tau_std": 0.0242,
+        "ECE_bin_mean": 0.0329,
+        "ECE_bin_std": 0.0104,
+        "Brier_bin_mean": 0.2159,
+        "Brier_bin_std": 0.0028,
+        "NLL_bin_mean": 0.6336,
+        "NLL_bin_std": 0.0172,
+        "ECE_sem_mean": 0.0255,
+        "ECE_sem_std": 0.0107,
+        "Brier_sem_mean": 0.2484,
+        "Brier_sem_std": 0.002,
+        "NLL_sem_mean": 0.7048,
+        "NLL_sem_std": 0.0333,
+        "ECE_fused_mean": 0.033,
+        "ECE_fused_std": 0.0091,
+        "Brier_fused_mean": 0.2187,
+        "Brier_fused_std": 0.0015,
+        "NLL_fused_mean": 0.625,
+        "NLL_fused_std": 0.0031,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.037109375,
+          "ttest_p": 0.04711895117550214
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 1.8718556605689915e-16
+        },
+        "mcnemar_seed42": {
+          "b": 4,
+          "c": 8,
+          "p": 0.3864762307712328
+        }
+      },
+      "Beta Calibration": {
+        "F1_mean": 0.6651,
+        "F1_std": 0.0057,
+        "Prec_mean": 0.5187,
+        "Prec_std": 0.0108,
+        "Rec_mean": 0.9279,
+        "Rec_std": 0.025,
+        "Acc_mean": 0.5739,
+        "Acc_std": 0.0168,
+        "FP_mean": 535.5,
+        "FP_std": 36.1517,
+        "FN_mean": 44.8,
+        "FN_std": 15.5335,
+        "tau_mean": 0.34,
+        "tau_std": 0.0245,
+        "ECE_bin_mean": 0.0377,
+        "ECE_bin_std": 0.0111,
+        "Brier_bin_mean": 0.2158,
+        "Brier_bin_std": 0.0035,
+        "NLL_bin_mean": 0.616,
+        "NLL_bin_std": 0.0075,
+        "ECE_sem_mean": 0.0159,
+        "ECE_sem_std": 0.0094,
+        "Brier_sem_mean": 0.2471,
+        "Brier_sem_std": 0.001,
+        "NLL_sem_mean": 0.6874,
+        "NLL_sem_std": 0.0021,
+        "ECE_fused_mean": 0.0448,
+        "ECE_fused_std": 0.0051,
+        "Brier_fused_mean": 0.2195,
+        "Brier_fused_std": 0.0019,
+        "NLL_fused_mean": 0.6279,
+        "NLL_fused_std": 0.0036,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.4921875,
+          "ttest_p": 0.3475021502645155
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 4.298063730948121e-17
+        },
+        "mcnemar_seed42": {
+          "b": 9,
+          "c": 4,
+          "p": 0.2672574931543878
+        }
+      },
+      "Pre-Max Vector Platt": {
+        "F1_mean": 0.662,
+        "F1_std": 0.0055,
+        "Prec_mean": 0.5187,
+        "Prec_std": 0.0086,
+        "Rec_mean": 0.9159,
+        "Rec_std": 0.0285,
+        "Acc_mean": 0.5736,
+        "Acc_std": 0.0128,
+        "FP_mean": 528.5,
+        "FP_std": 32.2568,
+        "FN_mean": 52.2,
+        "FN_std": 17.6937,
+        "tau_mean": 0.324,
+        "tau_std": 0.0201,
+        "ECE_bin_mean": 0.0367,
+        "ECE_bin_std": 0.0097,
+        "Brier_bin_mean": 0.2156,
+        "Brier_bin_std": 0.0034,
+        "NLL_bin_mean": 0.6157,
+        "NLL_bin_std": 0.0073,
+        "ECE_sem_mean": 0.0427,
+        "ECE_sem_std": 0.0067,
+        "Brier_sem_mean": 0.2333,
+        "Brier_sem_std": 0.0048,
+        "NLL_sem_mean": 0.6607,
+        "NLL_sem_std": 0.0131,
+        "ECE_fused_mean": 0.0317,
+        "ECE_fused_std": 0.0088,
+        "Brier_fused_mean": 0.2165,
+        "Brier_fused_std": 0.0024,
+        "NLL_fused_mean": 0.6196,
+        "NLL_fused_std": 0.005,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.16015625,
+          "ttest_p": 0.14677676312834945
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 4.8579427110065705e-18
+        },
+        "mcnemar_seed42": {
+          "b": 35,
+          "c": 37,
+          "p": 0.9061856157549283
+        }
+      },
+      "Platt + Tuned Lambda": {
+        "F1_mean": 0.6641,
+        "F1_std": 0.0053,
+        "Prec_mean": 0.5186,
+        "Prec_std": 0.0095,
+        "Rec_mean": 0.9242,
+        "Rec_std": 0.0255,
+        "Acc_mean": 0.5738,
+        "Acc_std": 0.015,
+        "FP_mean": 533.4,
+        "FP_std": 33.7876,
+        "FN_mean": 47.1,
+        "FN_std": 15.8216,
+        "tau_mean": 0.335,
+        "tau_std": 0.0347,
+        "ECE_bin_mean": 0.0367,
+        "ECE_bin_std": 0.0097,
+        "Brier_bin_mean": 0.2156,
+        "Brier_bin_std": 0.0034,
+        "NLL_bin_mean": 0.6157,
+        "NLL_bin_std": 0.0073,
+        "ECE_sem_mean": 0.0161,
+        "ECE_sem_std": 0.0063,
+        "Brier_sem_mean": 0.2469,
+        "Brier_sem_std": 0.0007,
+        "NLL_sem_mean": 0.687,
+        "NLL_sem_std": 0.0013,
+        "ECE_fused_mean": 0.0398,
+        "ECE_fused_std": 0.0105,
+        "Brier_fused_mean": 0.219,
+        "Brier_fused_std": 0.0046,
+        "NLL_fused_mean": 0.6263,
+        "NLL_fused_std": 0.0111,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.625,
+          "ttest_p": 0.9310221781172497
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 9.686400089798713e-19
+        },
+        "mcnemar_seed42": {
+          "b": 4,
+          "c": 11,
+          "p": 0.12133525035848217
+        }
+      }
     },
-    "T_bin": 1.3500000000000008,
-    "T_sem": 6.000000000000005,
-    "platt_params": {
-      "A_bin": 1.3056357203571924,
-      "B_bin": -0.7450870670690892,
-      "A_sem": 0.185082978666919,
-      "B_sem": -0.9161587005308701
+    "tuned_lambda_mean": 0.7,
+    "tuned_lambda_std": 0.181,
+    "risk_coverage": {
+      "Baseline SADF": {
+        "0.2": {
+          "risk_mean": 0.3,
+          "risk_std": 0.0143,
+          "prec_mean": 0.7,
+          "rec_mean": 1.0
+        },
+        "0.3": {
+          "risk_mean": 0.3474,
+          "risk_std": 0.0176,
+          "prec_mean": 0.6526,
+          "rec_mean": 1.0
+        },
+        "0.4": {
+          "risk_mean": 0.3894,
+          "risk_std": 0.0129,
+          "prec_mean": 0.6106,
+          "rec_mean": 1.0
+        },
+        "0.5": {
+          "risk_mean": 0.4189,
+          "risk_std": 0.0108,
+          "prec_mean": 0.5811,
+          "rec_mean": 1.0
+        },
+        "0.6": {
+          "risk_mean": 0.4428,
+          "risk_std": 0.0097,
+          "prec_mean": 0.5572,
+          "rec_mean": 1.0
+        },
+        "0.7": {
+          "risk_mean": 0.4608,
+          "risk_std": 0.0068,
+          "prec_mean": 0.5392,
+          "rec_mean": 1.0
+        },
+        "0.8": {
+          "risk_mean": 0.4741,
+          "risk_std": 0.0053,
+          "prec_mean": 0.5248,
+          "rec_mean": 0.9951
+        },
+        "0.9": {
+          "risk_mean": 0.468,
+          "risk_std": 0.0167,
+          "prec_mean": 0.5166,
+          "rec_mean": 0.9485
+        },
+        "1.0": {
+          "risk_mean": 0.4294,
+          "risk_std": 0.0158,
+          "prec_mean": 0.5166,
+          "rec_mean": 0.9316
+        }
+      },
+      "C-SADF (Platt)": {
+        "0.2": {
+          "risk_mean": 0.1559,
+          "risk_std": 0.0258,
+          "prec_mean": 0.8374,
+          "rec_mean": 0.6622
+        },
+        "0.3": {
+          "risk_mean": 0.2443,
+          "risk_std": 0.055,
+          "prec_mean": 0.6919,
+          "rec_mean": 0.6959
+        },
+        "0.4": {
+          "risk_mean": 0.3024,
+          "risk_std": 0.0374,
+          "prec_mean": 0.6025,
+          "rec_mean": 0.7921
+        },
+        "0.5": {
+          "risk_mean": 0.3401,
+          "risk_std": 0.033,
+          "prec_mean": 0.5712,
+          "rec_mean": 0.8419
+        },
+        "0.6": {
+          "risk_mean": 0.3726,
+          "risk_std": 0.0267,
+          "prec_mean": 0.5446,
+          "rec_mean": 0.8701
+        },
+        "0.7": {
+          "risk_mean": 0.3908,
+          "risk_std": 0.023,
+          "prec_mean": 0.5356,
+          "rec_mean": 0.8909
+        },
+        "0.8": {
+          "risk_mean": 0.4063,
+          "risk_std": 0.0184,
+          "prec_mean": 0.5271,
+          "rec_mean": 0.9058
+        },
+        "0.9": {
+          "risk_mean": 0.4159,
+          "risk_std": 0.019,
+          "prec_mean": 0.5244,
+          "rec_mean": 0.9176
+        },
+        "1.0": {
+          "risk_mean": 0.4267,
+          "risk_std": 0.016,
+          "prec_mean": 0.5183,
+          "rec_mean": 0.9261
+        }
+      },
+      "Isotonic Regression": {
+        "0.2": {
+          "risk_mean": 0.1397,
+          "risk_std": 0.0225,
+          "prec_mean": 0.8348,
+          "rec_mean": 0.7683
+        },
+        "0.3": {
+          "risk_mean": 0.2335,
+          "risk_std": 0.0377,
+          "prec_mean": 0.7117,
+          "rec_mean": 0.7213
+        },
+        "0.4": {
+          "risk_mean": 0.287,
+          "risk_std": 0.0334,
+          "prec_mean": 0.6432,
+          "rec_mean": 0.7876
+        },
+        "0.5": {
+          "risk_mean": 0.3395,
+          "risk_std": 0.0223,
+          "prec_mean": 0.5768,
+          "rec_mean": 0.831
+        },
+        "0.6": {
+          "risk_mean": 0.3677,
+          "risk_std": 0.0221,
+          "prec_mean": 0.5558,
+          "rec_mean": 0.8628
+        },
+        "0.7": {
+          "risk_mean": 0.395,
+          "risk_std": 0.0185,
+          "prec_mean": 0.5329,
+          "rec_mean": 0.8822
+        },
+        "0.8": {
+          "risk_mean": 0.4127,
+          "risk_std": 0.0153,
+          "prec_mean": 0.5213,
+          "rec_mean": 0.8975
+        },
+        "0.9": {
+          "risk_mean": 0.4215,
+          "risk_std": 0.0155,
+          "prec_mean": 0.5195,
+          "rec_mean": 0.9104
+        },
+        "1.0": {
+          "risk_mean": 0.4297,
+          "risk_std": 0.0126,
+          "prec_mean": 0.5165,
+          "rec_mean": 0.9201
+        }
+      }
     },
-    "ece": {
-      "bin_base": 0.127822775453898,
-      "sem_base": 0.4962274218183257,
-      "bin_temp": 0.1189908832446808,
-      "sem_temp": 0.17738123556795524,
-      "bin_platt": 0.05093209398541527,
-      "sem_platt": 0.028980100771369068
-    },
-    "baseline": {
-      "F1": 0.6736,
-      "Prec": 0.5366,
-      "Rec": 0.9047,
-      "Acc": 0.5881,
-      "FP": 500,
-      "FN": 61
-    },
-    "temp": {
-      "F1": 0.6804,
-      "Prec": 0.5376,
-      "Rec": 0.9266,
-      "Acc": 0.591,
-      "FP": 510,
-      "FN": 47
-    },
-    "platt": {
-      "F1": 0.6778,
-      "Prec": 0.5364,
-      "Rec": 0.9203,
-      "Acc": 0.5888,
-      "FP": 509,
-      "FN": 51
-    },
-    "cwdf": {
-      "F1": 0.6796,
-      "Prec": 0.5361,
-      "Rec": 0.9281,
-      "Acc": 0.5888,
-      "FP": 514,
-      "FN": 46
-    },
-    "mcnemar_temp": {
-      "b": 14,
-      "c": 10,
-      "p": 0.5402913746074198
-    },
-    "mcnemar_platt": {
-      "b": 10,
-      "c": 9,
-      "p": 1.0
-    },
-    "mcnemar_cwdf": {
-      "p": 1.0
-    },
-    "fig": "figures\\calibration_plot_devign.png"
+    "fig": "figures/calibration_plot_devign.png"
   },
   "reveal": {
-    "dataset": "reveal",
-    "mode": "HELDOUT",
-    "eval_N": 1120,
-    "cal_N": 1119,
-    "lambda_fuse": 0.9,
-    "tau_paper": 0.6,
-    "thresholds": {
-      "base": 0.6200000000000001,
-      "temp": 0.5800000000000002,
-      "platt": 0.24000000000000005
+    "methods": {
+      "Baseline SADF": {
+        "F1_mean": 0.5155,
+        "F1_std": 0.0133,
+        "Prec_mean": 0.433,
+        "Prec_std": 0.0162,
+        "Rec_mean": 0.6393,
+        "Rec_std": 0.0404,
+        "Acc_mean": 0.8799,
+        "Acc_std": 0.0062,
+        "FP_mean": 94.1,
+        "FP_std": 10.192,
+        "FN_mean": 40.4,
+        "FN_std": 4.5265,
+        "tau_mean": 0.591,
+        "tau_std": 0.0341,
+        "ECE_bin_mean": 0.0822,
+        "ECE_bin_std": 0.0048,
+        "Brier_bin_mean": 0.091,
+        "Brier_bin_std": 0.0032,
+        "NLL_bin_mean": 0.2931,
+        "NLL_bin_std": 0.0082,
+        "ECE_sem_mean": 0.7483,
+        "ECE_sem_std": 0.0014,
+        "Brier_sem_mean": 0.639,
+        "Brier_sem_std": 0.002,
+        "NLL_sem_mean": 1.9788,
+        "NLL_sem_std": 0.0119,
+        "ECE_fused_mean": 0.1488,
+        "ECE_fused_std": 0.0044,
+        "Brier_fused_mean": 0.1016,
+        "Brier_fused_std": 0.0031,
+        "NLL_fused_mean": 0.345,
+        "NLL_fused_std": 0.0079
+      },
+      "C-SADF (Temp)": {
+        "F1_mean": 0.5126,
+        "F1_std": 0.0119,
+        "Prec_mean": 0.4327,
+        "Prec_std": 0.0169,
+        "Rec_mean": 0.6312,
+        "Rec_std": 0.0413,
+        "Acc_mean": 0.88,
+        "Acc_std": 0.0065,
+        "FP_mean": 93.1,
+        "FP_std": 10.9489,
+        "FN_mean": 41.3,
+        "FN_std": 4.62,
+        "tau_mean": 0.561,
+        "tau_std": 0.036,
+        "ECE_bin_mean": 0.0923,
+        "ECE_bin_std": 0.0051,
+        "Brier_bin_mean": 0.0897,
+        "Brier_bin_std": 0.0031,
+        "NLL_bin_mean": 0.2911,
+        "NLL_bin_std": 0.0073,
+        "ECE_sem_mean": 0.489,
+        "ECE_sem_std": 0.0007,
+        "Brier_sem_mean": 0.3191,
+        "Brier_sem_std": 0.0005,
+        "NLL_sem_mean": 0.8344,
+        "NLL_sem_std": 0.0011,
+        "ECE_fused_mean": 0.1323,
+        "ECE_fused_std": 0.0043,
+        "Brier_fused_mean": 0.094,
+        "Brier_fused_std": 0.0028,
+        "NLL_fused_mean": 0.318,
+        "NLL_fused_std": 0.0061,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.15625,
+          "ttest_p": 0.10824502954306628
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 3.4721706802653026e-23
+        },
+        "mcnemar_seed42": {
+          "b": 0,
+          "c": 0,
+          "p": 1.0
+        }
+      },
+      "C-SADF (Platt)": {
+        "F1_mean": 0.5105,
+        "F1_std": 0.013,
+        "Prec_mean": 0.4271,
+        "Prec_std": 0.0164,
+        "Rec_mean": 0.6366,
+        "Rec_std": 0.039,
+        "Acc_mean": 0.8779,
+        "Acc_std": 0.0065,
+        "FP_mean": 96.0,
+        "FP_std": 10.3602,
+        "FN_mean": 40.7,
+        "FN_std": 4.3729,
+        "tau_mean": 0.224,
+        "tau_std": 0.0184,
+        "ECE_bin_mean": 0.0257,
+        "ECE_bin_std": 0.0033,
+        "Brier_bin_mean": 0.0662,
+        "Brier_bin_std": 0.0016,
+        "NLL_bin_mean": 0.2301,
+        "NLL_bin_std": 0.0054,
+        "ECE_sem_mean": 0.0205,
+        "ECE_sem_std": 0.0053,
+        "Brier_sem_mean": 0.0763,
+        "Brier_sem_std": 0.0013,
+        "NLL_sem_mean": 0.257,
+        "NLL_sem_std": 0.0041,
+        "ECE_fused_mean": 0.024,
+        "ECE_fused_std": 0.0038,
+        "Brier_fused_mean": 0.0665,
+        "Brier_fused_std": 0.0015,
+        "NLL_fused_mean": 0.2305,
+        "NLL_fused_std": 0.0049,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.0546875,
+          "ttest_p": 0.04143327766415158
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 5.354557609647202e-21
+        },
+        "mcnemar_seed42": {
+          "b": 1,
+          "c": 1,
+          "p": 0.4795001221869534
+        }
+      },
+      "Isotonic Regression": {
+        "F1_mean": 0.5107,
+        "F1_std": 0.0141,
+        "Prec_mean": 0.4306,
+        "Prec_std": 0.0153,
+        "Rec_mean": 0.6295,
+        "Rec_std": 0.0386,
+        "Acc_mean": 0.8795,
+        "Acc_std": 0.0056,
+        "FP_mean": 93.5,
+        "FP_std": 9.0462,
+        "FN_mean": 41.5,
+        "FN_std": 4.3269,
+        "tau_mean": 0.272,
+        "tau_std": 0.0565,
+        "ECE_bin_mean": 0.0149,
+        "ECE_bin_std": 0.0045,
+        "Brier_bin_mean": 0.0644,
+        "Brier_bin_std": 0.0021,
+        "NLL_bin_mean": 0.2398,
+        "NLL_bin_std": 0.0173,
+        "ECE_sem_mean": 0.0156,
+        "ECE_sem_std": 0.004,
+        "Brier_sem_mean": 0.0761,
+        "Brier_sem_std": 0.0013,
+        "NLL_sem_mean": 0.2724,
+        "NLL_sem_std": 0.0171,
+        "ECE_fused_mean": 0.0135,
+        "ECE_fused_std": 0.0038,
+        "Brier_fused_mean": 0.0645,
+        "Brier_fused_std": 0.0019,
+        "NLL_fused_mean": 0.2292,
+        "NLL_fused_std": 0.0066,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.048828125,
+          "ttest_p": 0.03290028610255623
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 2.9129896560111944e-21
+        },
+        "mcnemar_seed42": {
+          "b": 9,
+          "c": 2,
+          "p": 0.07044042927208799
+        }
+      },
+      "Beta Calibration": {
+        "F1_mean": 0.5135,
+        "F1_std": 0.0135,
+        "Prec_mean": 0.4289,
+        "Prec_std": 0.0172,
+        "Rec_mean": 0.642,
+        "Rec_std": 0.0363,
+        "Acc_mean": 0.8784,
+        "Acc_std": 0.0064,
+        "FP_mean": 96.1,
+        "FP_std": 9.837,
+        "FN_mean": 40.1,
+        "FN_std": 4.0675,
+        "tau_mean": 0.215,
+        "tau_std": 0.0135,
+        "ECE_bin_mean": 0.0273,
+        "ECE_bin_std": 0.0037,
+        "Brier_bin_mean": 0.0662,
+        "Brier_bin_std": 0.0017,
+        "NLL_bin_mean": 0.2304,
+        "NLL_bin_std": 0.0055,
+        "ECE_sem_mean": 0.0153,
+        "ECE_sem_std": 0.0055,
+        "Brier_sem_mean": 0.0751,
+        "Brier_sem_std": 0.001,
+        "NLL_sem_mean": 0.2535,
+        "NLL_sem_std": 0.0044,
+        "ECE_fused_mean": 0.0259,
+        "ECE_fused_std": 0.0049,
+        "Brier_fused_mean": 0.0664,
+        "Brier_fused_std": 0.0015,
+        "NLL_fused_mean": 0.2302,
+        "NLL_fused_std": 0.005,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.359375,
+          "ttest_p": 0.5550882039399725
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 6.932310579886768e-21
+        },
+        "mcnemar_seed42": {
+          "b": 1,
+          "c": 1,
+          "p": 0.4795001221869534
+        }
+      },
+      "Pre-Max Vector Platt": {
+        "F1_mean": 0.5122,
+        "F1_std": 0.011,
+        "Prec_mean": 0.427,
+        "Prec_std": 0.0142,
+        "Rec_mean": 0.642,
+        "Rec_std": 0.037,
+        "Acc_mean": 0.8778,
+        "Acc_std": 0.0056,
+        "FP_mean": 96.8,
+        "FP_std": 9.461,
+        "FN_mean": 40.1,
+        "FN_std": 4.1486,
+        "tau_mean": 0.221,
+        "tau_std": 0.0173,
+        "ECE_bin_mean": 0.0257,
+        "ECE_bin_std": 0.0033,
+        "Brier_bin_mean": 0.0662,
+        "Brier_bin_std": 0.0016,
+        "NLL_bin_mean": 0.2301,
+        "NLL_bin_std": 0.0054,
+        "ECE_sem_mean": 0.0253,
+        "ECE_sem_std": 0.003,
+        "Brier_sem_mean": 0.0704,
+        "Brier_sem_std": 0.0009,
+        "NLL_sem_mean": 0.2428,
+        "NLL_sem_std": 0.0037,
+        "ECE_fused_mean": 0.025,
+        "ECE_fused_std": 0.005,
+        "Brier_fused_mean": 0.0661,
+        "Brier_fused_std": 0.0015,
+        "NLL_fused_mean": 0.2296,
+        "NLL_fused_std": 0.0052,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.203125,
+          "ttest_p": 0.2508966589849429
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 3.7139342256447245e-22
+        },
+        "mcnemar_seed42": {
+          "b": 2,
+          "c": 3,
+          "p": 1.0
+        }
+      },
+      "Platt + Tuned Lambda": {
+        "F1_mean": 0.5142,
+        "F1_std": 0.0153,
+        "Prec_mean": 0.4312,
+        "Prec_std": 0.0173,
+        "Rec_mean": 0.6384,
+        "Rec_std": 0.0304,
+        "Acc_mean": 0.8794,
+        "Acc_std": 0.0063,
+        "FP_mean": 94.6,
+        "FP_std": 8.4222,
+        "FN_mean": 40.5,
+        "FN_std": 3.4075,
+        "tau_mean": 0.225,
+        "tau_std": 0.0172,
+        "ECE_bin_mean": 0.0257,
+        "ECE_bin_std": 0.0033,
+        "Brier_bin_mean": 0.0662,
+        "Brier_bin_std": 0.0016,
+        "NLL_bin_mean": 0.2301,
+        "NLL_bin_std": 0.0054,
+        "ECE_sem_mean": 0.0205,
+        "ECE_sem_std": 0.0053,
+        "Brier_sem_mean": 0.0763,
+        "Brier_sem_std": 0.0013,
+        "NLL_sem_mean": 0.257,
+        "NLL_sem_std": 0.0041,
+        "ECE_fused_mean": 0.0247,
+        "ECE_fused_std": 0.0036,
+        "Brier_fused_mean": 0.0667,
+        "Brier_fused_std": 0.0014,
+        "NLL_fused_mean": 0.2309,
+        "NLL_fused_std": 0.0045,
+        "paired_F1_vs_base": {
+          "wilcoxon_p": 0.6953125,
+          "ttest_p": 0.6646794703239042
+        },
+        "paired_ECE_sem_vs_base": {
+          "wilcoxon_p": 0.001953125,
+          "ttest_p": 5.354557609647202e-21
+        },
+        "mcnemar_seed42": {
+          "b": 13,
+          "c": 3,
+          "p": 0.024448945310089402
+        }
+      }
     },
-    "T_bin": 1.1000000000000005,
-    "T_sem": 6.000000000000005,
-    "platt_params": {
-      "A_bin": 0.7635644159856123,
-      "B_bin": -1.3546690219467563,
-      "A_sem": 0.921481400207787,
-      "B_sem": -4.911635835808078
+    "tuned_lambda_mean": 0.88,
+    "tuned_lambda_std": 0.0632,
+    "risk_coverage": {
+      "Baseline SADF": {
+        "0.2": {
+          "risk_mean": 0.0536,
+          "risk_std": 0.0141,
+          "prec_mean": 0.7661,
+          "rec_mean": 0.8969
+        },
+        "0.3": {
+          "risk_mean": 0.0473,
+          "risk_std": 0.0091,
+          "prec_mean": 0.7317,
+          "rec_mean": 0.8794
+        },
+        "0.4": {
+          "risk_mean": 0.0415,
+          "risk_std": 0.0072,
+          "prec_mean": 0.7206,
+          "rec_mean": 0.8593
+        },
+        "0.5": {
+          "risk_mean": 0.0391,
+          "risk_std": 0.0048,
+          "prec_mean": 0.712,
+          "rec_mean": 0.814
+        },
+        "0.6": {
+          "risk_mean": 0.0455,
+          "risk_std": 0.0046,
+          "prec_mean": 0.6454,
+          "rec_mean": 0.7809
+        },
+        "0.7": {
+          "risk_mean": 0.0569,
+          "risk_std": 0.0045,
+          "prec_mean": 0.5782,
+          "rec_mean": 0.721
+        },
+        "0.8": {
+          "risk_mean": 0.0858,
+          "risk_std": 0.0053,
+          "prec_mean": 0.46,
+          "rec_mean": 0.6895
+        },
+        "0.9": {
+          "risk_mean": 0.1016,
+          "risk_std": 0.0049,
+          "prec_mean": 0.4466,
+          "rec_mean": 0.7084
+        },
+        "1.0": {
+          "risk_mean": 0.1201,
+          "risk_std": 0.0062,
+          "prec_mean": 0.433,
+          "rec_mean": 0.6393
+        }
+      },
+      "C-SADF (Platt)": {
+        "0.2": {
+          "risk_mean": 0.0201,
+          "risk_std": 0.0057,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.3": {
+          "risk_mean": 0.0152,
+          "risk_std": 0.0043,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.4": {
+          "risk_mean": 0.0134,
+          "risk_std": 0.0036,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.5": {
+          "risk_mean": 0.0166,
+          "risk_std": 0.0034,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.6": {
+          "risk_mean": 0.0174,
+          "risk_std": 0.0026,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.7": {
+          "risk_mean": 0.0256,
+          "risk_std": 0.0028,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.8": {
+          "risk_mean": 0.0331,
+          "risk_std": 0.0022,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.9": {
+          "risk_mean": 0.0727,
+          "risk_std": 0.0067,
+          "prec_mean": 0.4153,
+          "rec_mean": 0.3559
+        },
+        "1.0": {
+          "risk_mean": 0.1221,
+          "risk_std": 0.0065,
+          "prec_mean": 0.4271,
+          "rec_mean": 0.6366
+        }
+      },
+      "Isotonic Regression": {
+        "0.2": {
+          "risk_mean": 0.0152,
+          "risk_std": 0.0043,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.3": {
+          "risk_mean": 0.0143,
+          "risk_std": 0.0027,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.4": {
+          "risk_mean": 0.0143,
+          "risk_std": 0.0028,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.5": {
+          "risk_mean": 0.0171,
+          "risk_std": 0.0038,
+          "prec_mean": 0.0,
+          "rec_mean": 0.0
+        },
+        "0.6": {
+          "risk_mean": 0.0188,
+          "risk_std": 0.0028,
+          "prec_mean": 0.2,
+          "rec_mean": 0.0618
+        },
+        "0.7": {
+          "risk_mean": 0.0236,
+          "risk_std": 0.0031,
+          "prec_mean": 0.8636,
+          "rec_mean": 0.2234
+        },
+        "0.8": {
+          "risk_mean": 0.0333,
+          "risk_std": 0.0028,
+          "prec_mean": 0.9664,
+          "rec_mean": 0.2787
+        },
+        "0.9": {
+          "risk_mean": 0.0629,
+          "risk_std": 0.0067,
+          "prec_mean": 0.6022,
+          "rec_mean": 0.4209
+        },
+        "1.0": {
+          "risk_mean": 0.1205,
+          "risk_std": 0.0056,
+          "prec_mean": 0.4306,
+          "rec_mean": 0.6295
+        }
+      }
     },
-    "ece": {
-      "bin_base": 0.08498811105299477,
-      "sem_base": 0.7488875672221184,
-      "bin_temp": 0.09281481727261863,
-      "sem_temp": 0.48972334733375567,
-      "bin_platt": 0.02506499269380255,
-      "sem_platt": 0.02656799400314296
-    },
-    "baseline": {
-      "F1": 0.4815,
-      "Prec": 0.4114,
-      "Rec": 0.5804,
-      "Acc": 0.875,
-      "FP": 93,
-      "FN": 47
-    },
-    "temp": {
-      "F1": 0.4815,
-      "Prec": 0.4114,
-      "Rec": 0.5804,
-      "Acc": 0.875,
-      "FP": 93,
-      "FN": 47
-    },
-    "platt": {
-      "F1": 0.4818,
-      "Prec": 0.4074,
-      "Rec": 0.5893,
-      "Acc": 0.8732,
-      "FP": 96,
-      "FN": 46
-    },
-    "cwdf": {
-      "F1": 0.4783,
-      "Prec": 0.4024,
-      "Rec": 0.5893,
-      "Acc": 0.8714,
-      "FP": 98,
-      "FN": 46
-    },
-    "mcnemar_temp": {
-      "b": 0,
-      "c": 0,
-      "p": 1.0
-    },
-    "mcnemar_platt": {
-      "b": 1,
-      "c": 3,
-      "p": 0.6170750774519738
-    },
-    "mcnemar_cwdf": {
-      "p": 0.22067136191984682
-    },
-    "fig": "figures\\calibration_plot_reveal.png"
-  }
+    "fig": "figures/calibration_plot_reveal.png"
+  },
+  "risk_coverage_fig": "figures/risk_coverage_comparison.png"
 }

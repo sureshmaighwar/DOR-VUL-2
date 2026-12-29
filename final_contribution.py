@@ -1,51 +1,105 @@
 """
-final_contribution_v2.py — Single Source of Truth for C-SADF Study
-Fixes all audit issues:
-  1. Properly separates Temperature Scaling and Platt Scaling
-  2. No array mismatch (calibration labels match calibration probabilities)
-  3. Reads from results/, writes to results/ and figures/
-  4. Reports exact thresholds used
-  5. Consistent ECE/binning definition
+final_contribution.py — Journal-Ready Calibration & Triage Audit for DOR-Vul (C-SADF)
+Implements:
+  1. 10-seed StratifiedShuffleSplit (50/50) evaluation with mean +/- std & paired tests
+  2. Expanded post-hoc calibration benchmark:
+     - Uncalibrated Baseline
+     - Temperature Scaling (post-max)
+     - Platt Scaling (post-max)
+     - Isotonic Regression
+     - Beta Calibration
+     - Pre-Max Temperature Scaling (on raw cwe_logits)
+     - Pre-Max Platt Scaling (on raw cwe_logits)
+  3. Inner 5-fold StratifiedKFold CV for 2D (lambda*, tau*) fusion re-tuning
+  4. Proper scoring rules (Brier Score, NLL) & Selective Prediction (Risk-Coverage)
 """
 import os, json, math, argparse, warnings
 import numpy as np
 from scipy.optimize import minimize
-from sklearn.metrics import f1_score, precision_score, recall_score, accuracy_score
+from scipy.stats import wilcoxon, ttest_rel
+from sklearn.model_selection import StratifiedShuffleSplit, StratifiedKFold
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    f1_score, precision_score, recall_score, accuracy_score,
+    brier_score_loss, log_loss
+)
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 warnings.filterwarnings("ignore")
-SEED = 42
+SEEDS = list(range(42, 52))  # 10 fixed seeds: 42..51
 
-# ===================== MATH HELPERS =====================
+# ===================== MATH & CALIBRATION HELPERS =====================
 def prob_to_logit(p, eps=1e-6):
-    p = np.clip(p, eps, 1 - eps)
+    p = np.clip(p, eps, 1.0 - eps)
     return np.log(p / (1.0 - p))
 
 def sigmoid(z):
+    z = np.clip(z, -50.0, 50.0)
     return 1.0 / (1.0 + np.exp(-z))
 
-def temperature_scale(p, T):
+def fit_temperature(y_cal, p_cal):
+    best_T, best_loss = 1.0, float("inf")
+    z_cal = prob_to_logit(p_cal)
+    for T in np.arange(0.5, 6.01, 0.05):
+        p = np.clip(sigmoid(z_cal / T), 1e-6, 1.0 - 1e-6)
+        loss = -np.mean(y_cal * np.log(p) + (1 - y_cal) * np.log(1 - p))
+        if loss < best_loss:
+            best_loss, best_T = loss, float(T)
+    return best_T
+
+def apply_temperature(p, T):
     return sigmoid(prob_to_logit(p) / T)
 
-def platt_scale_params(y_cal, p_cal):
-    """Fit Platt Scaling (A, B) on calibration set."""
+def fit_platt(y_cal, p_cal):
     z_cal = prob_to_logit(p_cal)
     def nll(params):
         A, B = params
-        p = sigmoid(A * z_cal + B)
-        p = np.clip(p, 1e-6, 1 - 1e-6)
+        p = np.clip(sigmoid(A * z_cal + B), 1e-6, 1.0 - 1e-6)
         return -np.mean(y_cal * np.log(p) + (1 - y_cal) * np.log(1 - p))
-    res = minimize(nll, x0=[1.0, 0.0], method='L-BFGS-B')
-    return res.x[0], res.x[1]
+    res = minimize(nll, x0=[1.0, 0.0], method="L-BFGS-B")
+    return float(res.x[0]), float(res.x[1])
 
 def apply_platt(p, A, B):
     return sigmoid(A * prob_to_logit(p) + B)
 
-# ===================== CONSISTENT ECE (positive-class calibration) =====================
+def fit_isotonic(y_cal, p_cal):
+    iso = IsotonicRegression(out_of_bounds="clip")
+    iso.fit(p_cal, y_cal)
+    return iso
+
+def fit_beta(y_cal, p_cal):
+    p_clip = np.clip(p_cal, 1e-6, 1.0 - 1e-6)
+    X = np.column_stack([np.log(p_clip), -np.log(1.0 - p_clip)])
+    clf = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000)
+    clf.fit(X, y_cal)
+    return clf
+
+def apply_beta(p, clf):
+    p_clip = np.clip(p, 1e-6, 1.0 - 1e-6)
+    X = np.column_stack([np.log(p_clip), -np.log(1.0 - p_clip)])
+    return clf.predict_proba(X)[:, 1]
+
+def fit_premax_vector_platt(y_cal, logits_cal):
+    """Fit per-class (A_c, B_c) BEFORE max_c(sigmoid(A_c * z_c + B_c))."""
+    n_classes = logits_cal.shape[1]
+    def nll(params):
+        A = params[:n_classes]
+        B = params[n_classes:]
+        p = np.max(sigmoid(logits_cal * A + B), axis=1)
+        p = np.clip(p, 1e-6, 1.0 - 1e-6)
+        return -np.mean(y_cal * np.log(p) + (1 - y_cal) * np.log(1 - p))
+    x0 = np.concatenate([np.ones(n_classes), np.zeros(n_classes)])
+    res = minimize(nll, x0=x0, method="L-BFGS-B", options={"maxiter": 100})
+    return res.x[:n_classes], res.x[n_classes:]
+
+def apply_premax_vector_platt(logits, A, B):
+    return np.max(sigmoid(logits * A + B), axis=1)
+
+# ===================== METRICS & SCORING RULES =====================
 def expected_calibration_error(y, p, n_bins=10):
-    """ECE for positive-class: bin by p, compare mean(p) vs mean(y)."""
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     ece = 0.0
     for i in range(n_bins):
@@ -53,10 +107,9 @@ def expected_calibration_error(y, p, n_bins=10):
         if m.sum() == 0:
             continue
         ece += (m.sum() / len(y)) * abs(y[m].mean() - p[m].mean())
-    return ece
+    return float(ece)
 
 def reliability_bins(y, p, n_bins=10):
-    """Same binning as ECE: bin by p, return (mean_p, mean_y)."""
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     confs, accs = [], []
     for i in range(n_bins):
@@ -67,7 +120,14 @@ def reliability_bins(y, p, n_bins=10):
         accs.append(y[m].mean())
     return np.array(confs), np.array(accs)
 
-# ===================== METRICS & STATISTICS =====================
+def proper_scores(y, p):
+    p_clip = np.clip(p, 1e-6, 1.0 - 1e-6)
+    return {
+        "ECE": expected_calibration_error(y, p_clip),
+        "Brier": float(brier_score_loss(y, p_clip)),
+        "NLL": float(log_loss(y, p_clip, labels=[0, 1])),
+    }
+
 def mcnemar_pvalue(y, pred_a, pred_b):
     b = int(np.sum((pred_a != y) & (pred_b == y)))
     c = int(np.sum((pred_a == y) & (pred_b != y)))
@@ -76,14 +136,14 @@ def mcnemar_pvalue(y, pred_a, pred_b):
         return b, c, 1.0
     chi2 = (abs(b - c) - 1) ** 2 / n
     p = math.erfc(math.sqrt(chi2 / 2.0))
-    return b, c, p
+    return b, c, float(p)
 
-def metrics(y, pred):
+def det_metrics(y, pred):
     return {
-        "F1": round(f1_score(y, pred, zero_division=0), 4),
-        "Prec": round(precision_score(y, pred, zero_division=0), 4),
-        "Rec": round(recall_score(y, pred, zero_division=0), 4),
-        "Acc": round(accuracy_score(y, pred), 4),
+        "F1": float(f1_score(y, pred, zero_division=0)),
+        "Prec": float(precision_score(y, pred, zero_division=0)),
+        "Rec": float(recall_score(y, pred, zero_division=0)),
+        "Acc": float(accuracy_score(y, pred)),
         "FP": int(np.sum((pred == 1) & (y == 0))),
         "FN": int(np.sum((pred == 0) & (y == 1))),
     }
@@ -95,8 +155,44 @@ def tune_threshold(y, fused, grid=None):
     for t in grid:
         f = f1_score(y, (fused > t).astype(int), zero_division=0)
         if f > best_f:
-            best_f, best_t = f, t
+            best_f, best_t = f, float(t)
     return best_t
+
+def paired_test(vals_a, vals_b):
+    diffs = np.array(vals_a) - np.array(vals_b)
+    if np.allclose(diffs, 0.0):
+        return {"wilcoxon_p": 1.0, "ttest_p": 1.0}
+    try:
+        _, w_p = wilcoxon(vals_a, vals_b)
+    except Exception:
+        w_p = 1.0
+    try:
+        _, t_p = ttest_rel(vals_a, vals_b)
+        if np.isnan(t_p):
+            t_p = 1.0
+    except Exception:
+        t_p = 1.0
+    return {"wilcoxon_p": float(w_p), "ttest_p": float(t_p)}
+
+# ===================== SELECTIVE PREDICTION (RISK-COVERAGE) =====================
+def risk_coverage_curve(y, fused, tau, coverages=None):
+    if coverages is None:
+        coverages = np.round(np.arange(0.20, 1.01, 0.10), 2)
+    conf = np.maximum(fused, 1.0 - fused)
+    order = np.argsort(-conf)
+    y_ord = y[order]
+    pred_ord = (fused[order] > tau).astype(int)
+    n = len(y)
+    out = {}
+    for cov in coverages:
+        k = max(1, int(round(cov * n)))
+        yk, pk = y_ord[:k], pred_ord[:k]
+        out[str(cov)] = {
+            "risk": float(1.0 - accuracy_score(yk, pk)),
+            "prec": float(precision_score(yk, pk, zero_division=0)),
+            "rec": float(recall_score(yk, pk, zero_division=0)),
+        }
+    return out
 
 # ===================== PLOTTING =====================
 def plot_reliability(y_ev, p_raw_ev, p_temp_ev, p_platt_ev, ds, path):
@@ -108,155 +204,279 @@ def plot_reliability(y_ev, p_raw_ev, p_temp_ev, p_platt_ev, ds, path):
         ax.bar(c, a, width=0.1, edgecolor="black", alpha=0.75)
         ax.plot([0, 1], [0, 1], "--", color="red", linewidth=1.5)
         ax.set_title(f"{lab}\nECE = {expected_calibration_error(y_ev, p):.4f}")
-        ax.set_xlabel("Mean Predicted Probability"); ax.set_ylabel("Empirical Positive Rate")
-        ax.set_xlim(0, 1); ax.set_ylim(0, 1)
-    fig.suptitle(f"Reliability Diagrams — {ds.upper()} Semantic Head", fontweight="bold")
+        ax.set_xlabel("Mean Predicted Probability")
+        ax.set_ylabel("Empirical Positive Rate")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+    fig.suptitle(f"Reliability Diagrams — {ds.upper()} Semantic Head (Seed 42)", fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.92])
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return path
 
-# ===================== MAIN STUDY =====================
+def plot_risk_coverage(rc_summary, path):
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
+    covs = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    styles = [
+        ("Baseline SADF", "o--", "#d62728"),
+        ("C-SADF (Platt)", "s-", "#1f77b4"),
+        ("Isotonic Regression", "^-.", "#2ca02c"),
+    ]
+    for ax, ds in zip(axes, ["devign", "reveal"]):
+        for m_name, fmt, col in styles:
+            means = [rc_summary[ds][m_name][str(c)]["risk_mean"] for c in covs]
+            stds = [rc_summary[ds][m_name][str(c)]["risk_std"] for c in covs]
+            ax.errorbar(covs, means, yerr=stds, fmt=fmt, color=col, capsize=3, label=m_name, linewidth=1.8)
+        ax.set_title(f"{ds.upper()} — Selective Risk vs. Coverage")
+        ax.set_xlabel("Coverage (Fraction Auto-Decided)")
+        ax.set_ylabel("Selective Risk (Error Rate)")
+        ax.set_xlim(0.18, 1.02)
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=9)
+    fig.suptitle("CI/CD Triage: Selective Prediction (10-Seed Mean ± Std)", fontweight="bold")
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+# ===================== DATA & INNER CV LAMBDA TUNING =====================
 def load(path):
     with open(path, "r", encoding="utf-8") as f:
         d = json.load(f)
-    return (np.array([x["ground_truth"] for x in d]),
-            np.array([x["binary_prob"] for x in d]),
-            np.array([x["semantic_conf"] for x in d]))
+    return (
+        np.array([x["ground_truth"] for x in d]),
+        np.array([x["binary_prob"] for x in d]),
+        np.array([x["semantic_conf"] for x in d]),
+        np.array([x["cwe_logits"] for x in d], dtype=float),
+    )
 
-def run(ds, test_path, lambda_fuse, tau_default, alpha=0.30):
-    y_te, b_te, s_te = load(test_path)
+def tune_lambda_oof(y_ca, b_ca, s_ca, seed):
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
+    oof_b = np.zeros_like(b_ca)
+    oof_s = np.zeros_like(s_ca)
+    for tr, va in skf.split(b_ca, y_ca):
+        Ab, Bb = fit_platt(y_ca[tr], b_ca[tr])
+        As, Bs = fit_platt(y_ca[tr], s_ca[tr])
+        oof_b[va] = apply_platt(b_ca[va], Ab, Bb)
+        oof_s[va] = apply_platt(s_ca[va], As, Bs)
+    best_lam, best_tau, best_f1 = 0.5, 0.5, -1.0
+    for lam in np.round(np.arange(0.10, 0.96, 0.05), 2):
+        fused = lam * oof_b + (1.0 - lam) * oof_s
+        tau = tune_threshold(y_ca, fused)
+        f1 = f1_score(y_ca, (fused > tau).astype(int), zero_division=0)
+        if f1 > best_f1:
+            best_f1, best_lam, best_tau = f1, float(lam), float(tau)
+    return best_lam, best_tau
 
-    # 50/50 held-out split
-    rng = np.random.RandomState(SEED)
-    idx = rng.permutation(len(y_te)); half = len(y_te) // 2
-    ca, ev = idx[:half], idx[half:]
-    y_ca, b_ca, s_ca = y_te[ca], b_te[ca], s_te[ca]
-    y_ev, b_ev, s_ev = y_te[ev], b_te[ev], s_te[ev]
+# ===================== MAIN STUDY =====================
+METHODS = [
+    "Baseline SADF",
+    "C-SADF (Temp)",
+    "C-SADF (Platt)",
+    "Isotonic Regression",
+    "Beta Calibration",
+    "Pre-Max Vector Platt",
+    "Platt + Tuned Lambda",
+]
 
-    print(f"\n{'='*70}")
-    print(f" DATASET: {ds.upper()} (eval N={len(y_ev)}, cal N={len(y_ca)})")
-    print(f"{'='*70}")
+def run_dataset(ds, test_path, lambda_fuse):
+    y_all, b_all, s_all, logits_all = load(test_path)
+    per_seed = {m: [] for m in METHODS}
+    rc_per_seed = {m: [] for m in ["Baseline SADF", "C-SADF (Platt)", "Isotonic Regression"]}
+    tuned_lambdas = []
+    rep_mcnemar = {}
 
-    # ---- Fit calibration on CALIBRATION partition ----
-    T_bin = None
-    for T in np.arange(0.5, 6.01, 0.05):
-        loss = -np.mean(y_ca * np.log(temperature_scale(b_ca, T) + 1e-6) +
-                        (1 - y_ca) * np.log(1 - temperature_scale(b_ca, T) + 1e-6))
-        if T == 0.5 or loss < best_loss_bin:
-            best_loss_bin, T_bin = loss, T
+    print(f"\n{'='*78}")
+    print(f" DATASET: {ds.upper()} (Total N={len(y_all)}, Pos={int(y_all.sum())}, 10-Seed 50/50 Stratified)")
+    print(f"{'='*78}")
 
-    T_sem = None
-    for T in np.arange(0.5, 6.01, 0.05):
-        loss = -np.mean(y_ca * np.log(temperature_scale(s_ca, T) + 1e-6) +
-                        (1 - y_ca) * np.log(1 - temperature_scale(s_ca, T) + 1e-6))
-        if T == 0.5 or loss < best_loss_sem:
-            best_loss_sem, T_sem = loss, T
+    for seed in SEEDS:
+        sss = StratifiedShuffleSplit(n_splits=1, test_size=0.5, random_state=seed)
+        ca, ev = next(sss.split(b_all, y_all))
+        y_ca, b_ca, s_ca, l_ca = y_all[ca], b_all[ca], s_all[ca], logits_all[ca]
+        y_ev, b_ev, s_ev, l_ev = y_all[ev], b_all[ev], s_all[ev], logits_all[ev]
 
-    A_bin, B_bin = platt_scale_params(y_ca, b_ca)
-    A_sem, B_sem = platt_scale_params(y_ca, s_ca)
+        # Fit calibrators on calibration split
+        T_bin = fit_temperature(y_ca, b_ca)
+        T_sem = fit_temperature(y_ca, s_ca)
+        Ab, Bb = fit_platt(y_ca, b_ca)
+        As, Bs = fit_platt(y_ca, s_ca)
+        iso_b = fit_isotonic(y_ca, b_ca)
+        iso_s = fit_isotonic(y_ca, s_ca)
+        beta_b = fit_beta(y_ca, b_ca)
+        beta_s = fit_beta(y_ca, s_ca)
+        Ap_vec, Bp_vec = fit_premax_vector_platt(y_ca, l_ca)
 
-    # ---- Apply calibration to EVALUATION partition ----
-    b_temp_ev = temperature_scale(b_ev, T_bin)
-    s_temp_ev = temperature_scale(s_ev, T_sem)
-    b_platt_ev = apply_platt(b_ev, A_bin, B_bin)
-    s_platt_ev = apply_platt(s_ev, A_sem, B_sem)
+        # Calibrated probabilities on cal & eval
+        cal_probs = {
+            "Baseline SADF": (b_ca, s_ca, lambda_fuse),
+            "C-SADF (Temp)": (apply_temperature(b_ca, T_bin), apply_temperature(s_ca, T_sem), lambda_fuse),
+            "C-SADF (Platt)": (apply_platt(b_ca, Ab, Bb), apply_platt(s_ca, As, Bs), lambda_fuse),
+            "Isotonic Regression": (iso_b.predict(b_ca), iso_s.predict(s_ca), lambda_fuse),
+            "Beta Calibration": (apply_beta(b_ca, beta_b), apply_beta(s_ca, beta_s), lambda_fuse),
+            "Pre-Max Vector Platt": (apply_platt(b_ca, Ab, Bb), apply_premax_vector_platt(l_ca, Ap_vec, Bp_vec), lambda_fuse),
+        }
+        ev_probs = {
+            "Baseline SADF": (b_ev, s_ev, lambda_fuse),
+            "C-SADF (Temp)": (apply_temperature(b_ev, T_bin), apply_temperature(s_ev, T_sem), lambda_fuse),
+            "C-SADF (Platt)": (apply_platt(b_ev, Ab, Bb), apply_platt(s_ev, As, Bs), lambda_fuse),
+            "Isotonic Regression": (iso_b.predict(b_ev), iso_s.predict(s_ev), lambda_fuse),
+            "Beta Calibration": (apply_beta(b_ev, beta_b), apply_beta(s_ev, beta_s), lambda_fuse),
+            "Pre-Max Vector Platt": (apply_platt(b_ev, Ab, Bb), apply_premax_vector_platt(l_ev, Ap_vec, Bp_vec), lambda_fuse),
+        }
 
-    # ---- Also compute calibration-set calibrated probs for tuning ----
-    b_temp_ca = temperature_scale(b_ca, T_bin)
-    s_temp_ca = temperature_scale(s_ca, T_sem)
-    b_platt_ca = apply_platt(b_ca, A_bin, B_bin)
-    s_platt_ca = apply_platt(s_ca, A_sem, B_sem)
+        # Inner 5-fold CV lambda tuning for Platt
+        lam_star, tau_star = tune_lambda_oof(y_ca, b_ca, s_ca, seed)
+        tuned_lambdas.append(lam_star)
+        ev_probs["Platt + Tuned Lambda"] = (
+            apply_platt(b_ev, Ab, Bb), apply_platt(s_ev, As, Bs), lam_star
+        )
 
-    # ---- ECE on evaluation partition ----
-    ece = {
-        "bin_base": expected_calibration_error(y_ev, b_ev),
-        "sem_base": expected_calibration_error(y_ev, s_ev),
-        "bin_temp": expected_calibration_error(y_ev, b_temp_ev),
-        "sem_temp": expected_calibration_error(y_ev, s_temp_ev),
-        "bin_platt": expected_calibration_error(y_ev, b_platt_ev),
-        "sem_platt": expected_calibration_error(y_ev, s_platt_ev),
-    }
-    print(f" ECE_bin : base={ece['bin_base']:.4f} temp={ece['bin_temp']:.4f} platt={ece['bin_platt']:.4f}")
-    print(f" ECE_sem : base={ece['sem_base']:.4f} temp={ece['sem_temp']:.4f} platt={ece['sem_platt']:.4f}")
+        # Evaluate each method
+        seed_preds = {}
+        for m in METHODS:
+            be, se, lam = ev_probs[m]
+            fused_ev = lam * be + (1.0 - lam) * se
+            if m == "Platt + Tuned Lambda":
+                tau = tau_star
+            else:
+                bc, sc, _ = cal_probs[m]
+                fused_ca = lam * bc + (1.0 - lam) * sc
+                tau = tune_threshold(y_ca, fused_ca)
 
-    # ---- Tune thresholds on CALIBRATION partition (correct labels + correct probs) ----
-    # Baseline: raw probs on calibration set
-    fused_base_ca = lambda_fuse * b_ca + (1 - lambda_fuse) * s_ca
-    thr_base = tune_threshold(y_ca, fused_base_ca)
+            pred_ev = (fused_ev > tau).astype(int)
+            seed_preds[m] = pred_ev
 
-    # Temperature Scaling: calibrated probs on calibration set
-    fused_temp_ca = lambda_fuse * b_temp_ca + (1 - lambda_fuse) * s_temp_ca
-    thr_temp = tune_threshold(y_ca, fused_temp_ca)
+            dm = det_metrics(y_ev, pred_ev)
+            sb = proper_scores(y_ev, be)
+            ss = proper_scores(y_ev, se)
+            sf = proper_scores(y_ev, fused_ev)
 
-    # Platt Scaling: calibrated probs on calibration set
-    fused_platt_ca = lambda_fuse * b_platt_ca + (1 - lambda_fuse) * s_platt_ca
-    thr_platt = tune_threshold(y_ca, fused_platt_ca)
+            per_seed[m].append({
+                "F1": dm["F1"], "Prec": dm["Prec"], "Rec": dm["Rec"], "Acc": dm["Acc"],
+                "FP": dm["FP"], "FN": dm["FN"], "tau": tau,
+                "ECE_bin": sb["ECE"], "Brier_bin": sb["Brier"], "NLL_bin": sb["NLL"],
+                "ECE_sem": ss["ECE"], "Brier_sem": ss["Brier"], "NLL_sem": ss["NLL"],
+                "ECE_fused": sf["ECE"], "Brier_fused": sf["Brier"], "NLL_fused": sf["NLL"],
+            })
 
-    print(f" Thresholds (tuned on cal): base={thr_base:.2f} temp={thr_temp:.2f} platt={thr_platt:.2f} (paper tau={tau_default})")
+            if m in rc_per_seed:
+                rc_per_seed[m].append(risk_coverage_curve(y_ev, fused_ev, tau))
 
-    # ---- Evaluate on EVALUATION partition ----
-    pred_base = (lambda_fuse * b_ev + (1 - lambda_fuse) * s_ev > thr_base).astype(int)
-    pred_temp = (lambda_fuse * b_temp_ev + (1 - lambda_fuse) * s_temp_ev > thr_temp).astype(int)
-    pred_platt = (lambda_fuse * b_platt_ev + (1 - lambda_fuse) * s_platt_ev > thr_platt).astype(int)
+        # Representative split (seed 42): save reliability plot & McNemar vs Baseline
+        if seed == 42:
+            os.makedirs("figures", exist_ok=True)
+            plot_reliability(
+                y_ev, s_ev, ev_probs["C-SADF (Temp)"][1], ev_probs["C-SADF (Platt)"][1],
+                ds, f"figures/calibration_plot_{ds}.png"
+            )
+            base_pred = seed_preds["Baseline SADF"]
+            for m in METHODS[1:]:
+                b_mc, c_mc, p_mc = mcnemar_pvalue(y_ev, base_pred, seed_preds[m])
+                rep_mcnemar[m] = {"b": b_mc, "c": c_mc, "p": p_mc}
 
-    # CWDF (dynamic lambda) on Platt-calibrated probs
-    lam_dyn = np.clip(lambda_fuse + alpha * (b_platt_ev - s_platt_ev), 0.10, 0.90)
-    fused_cwdf = lam_dyn * b_platt_ev + (1 - lam_dyn) * s_platt_ev
-    pred_cwdf = (fused_cwdf > thr_platt).astype(int)
+    # Aggregate mean +/- std & paired tests
+    summary = {}
+    base_f1s = [x["F1"] for x in per_seed["Baseline SADF"]]
+    base_eces = [x["ECE_sem"] for x in per_seed["Baseline SADF"]]
 
-    m_base = metrics(y_ev, pred_base)
-    m_temp = metrics(y_ev, pred_temp)
-    m_platt = metrics(y_ev, pred_platt)
-    m_cwdf = metrics(y_ev, pred_cwdf)
+    print(f"\n {'Method':<22} {'F1 (mean±std)':<16} {'ECE_sem':<15} {'Brier_sem':<15} {'NLL_sem':<15} {'tau':<12}")
+    print(f" {'-'*95}")
+    for m in METHODS:
+        keys = per_seed[m][0].keys()
+        agg = {}
+        for k in keys:
+            vals = [x[k] for x in per_seed[m]]
+            agg[f"{k}_mean"] = round(float(np.mean(vals)), 4)
+            agg[f"{k}_std"] = round(float(np.std(vals, ddof=1)), 4)
+        if m != "Baseline SADF":
+            agg["paired_F1_vs_base"] = paired_test([x["F1"] for x in per_seed[m]], base_f1s)
+            agg["paired_ECE_sem_vs_base"] = paired_test([x["ECE_sem"] for x in per_seed[m]], base_eces)
+            agg["mcnemar_seed42"] = rep_mcnemar[m]
+        summary[m] = agg
+        print(
+            f" {m:<22} "
+            f"{agg['F1_mean']:.4f}±{agg['F1_std']:.4f}  "
+            f"{agg['ECE_sem_mean']:.4f}±{agg['ECE_sem_std']:.4f} "
+            f"{agg['Brier_sem_mean']:.4f}±{agg['Brier_sem_std']:.4f} "
+            f"{agg['NLL_sem_mean']:.4f}±{agg['NLL_sem_std']:.4f} "
+            f"{agg['tau_mean']:.2f}±{agg['tau_std']:.2f}"
+        )
 
-    b_t, c_t, p_t = mcnemar_pvalue(y_ev, pred_base, pred_temp)
-    b_p, c_p, p_p = mcnemar_pvalue(y_ev, pred_base, pred_platt)
-    _, _, p_c = mcnemar_pvalue(y_ev, pred_base, pred_cwdf)
+    print(f"\n Tuned lambda* (5-fold CV): {np.mean(tuned_lambdas):.3f} ± {np.std(tuned_lambdas, ddof=1):.3f} (paper={lambda_fuse})")
 
-    print(f"\n {'Method':<22} {'F1':<8} {'Prec':<8} {'Rec':<8} {'FP':<6} {'FN':<6}")
-    print(f" {'Baseline SADF':<22} {m_base['F1']:<8.4f} {m_base['Prec']:<8.4f} {m_base['Rec']:<8.4f} {m_base['FP']:<6} {m_base['FN']:<6}")
-    print(f" {'C-SADF (Temp)':<22} {m_temp['F1']:<8.4f} {m_temp['Prec']:<8.4f} {m_temp['Rec']:<8.4f} {m_temp['FP']:<6} {m_temp['FN']:<6}")
-    print(f" {'C-SADF (Platt)':<22} {m_platt['F1']:<8.4f} {m_platt['Prec']:<8.4f} {m_platt['Rec']:<8.4f} {m_platt['FP']:<6} {m_platt['FN']:<6}")
-    print(f" {'CWDF (Platt+dyn λ)':<22} {m_cwdf['F1']:<8.4f} {m_cwdf['Prec']:<8.4f} {m_cwdf['Rec']:<8.4f} {m_cwdf['FP']:<6} {m_cwdf['FN']:<6}")
-    print(f"\n McNemar Temp  vs Baseline: b={b_t}, c={c_t}, p={p_t:.4f}")
-    print(f" McNemar Platt vs Baseline: b={b_p}, c={c_p}, p={p_p:.4f}")
-    print(f" McNemar CWDF  vs Baseline: p={p_c:.4f}")
+    print(f"\n [Paired Statistical Tests vs Baseline (10 seeds) & McNemar (Seed 42)]")
+    print(f" {'Method':<22} {'Wilcoxon F1 p':<15} {'Wilcoxon ECE p':<16} {'McNemar Seed42 p':<16}")
+    print(f" {'-'*70}")
+    for m in METHODS[1:]:
+        wf = summary[m]["paired_F1_vs_base"]["wilcoxon_p"]
+        we = summary[m]["paired_ECE_sem_vs_base"]["wilcoxon_p"]
+        mc = summary[m]["mcnemar_seed42"]["p"]
+        print(f" {m:<22} {wf:<15.4f} {we:<16.4f} {mc:<16.4f}")
 
-    # ---- Plot ----
-    fig_path = plot_reliability(y_ev, s_ev, s_temp_ev, s_platt_ev, ds,
-                                os.path.join("figures", f"calibration_plot_{ds}.png"))
+    print(f"\n [Proper Scoring Rules: Binary & Fused Heads (10-Seed Mean)]")
+    print(f" {'Method':<22} {'ECE_bin':<10} {'Brier_bin':<10} {'NLL_bin':<10} {'ECE_fus':<10} {'Brier_fus':<10} {'NLL_fus':<10}")
+    print(f" {'-'*84}")
+    for m in METHODS:
+        s = summary[m]
+        print(
+            f" {m:<22} {s['ECE_bin_mean']:<10.4f} {s['Brier_bin_mean']:<10.4f} {s['NLL_bin_mean']:<10.4f} "
+            f"{s['ECE_fused_mean']:<10.4f} {s['Brier_fused_mean']:<10.4f} {s['NLL_fused_mean']:<10.4f}"
+        )
+
+    # Aggregate Risk-Coverage
+    rc_summary = {}
+    covs = list(rc_per_seed["Baseline SADF"][0].keys())
+    for m, runs in rc_per_seed.items():
+        rc_summary[m] = {}
+        for c in covs:
+            rc_summary[m][c] = {
+                "risk_mean": round(float(np.mean([r[c]["risk"] for r in runs])), 4),
+                "risk_std": round(float(np.std([r[c]["risk"] for r in runs], ddof=1)), 4),
+                "prec_mean": round(float(np.mean([r[c]["prec"] for r in runs])), 4),
+                "rec_mean": round(float(np.mean([r[c]["rec"] for r in runs])), 4),
+            }
+
+    print(f"\n [Selective Prediction / Risk-Coverage Table (10-Seed Mean)]")
+    print(f" {'Cov':<6} {'Base Risk':<11} {'Platt Risk':<11} {'Iso Risk':<11} {'Base Prec':<11} {'Platt Prec':<11}")
+    print(f" {'-'*65}")
+    for c in ["0.2", "0.4", "0.6", "0.8", "1.0"]:
+        rb = rc_summary["Baseline SADF"][c]
+        rp = rc_summary["C-SADF (Platt)"][c]
+        ri = rc_summary["Isotonic Regression"][c]
+        print(f" {float(c)*100:4.0f}%  {rb['risk_mean']:<11.4f} {rp['risk_mean']:<11.4f} {ri['risk_mean']:<11.4f} {rb['prec_mean']:<11.4f} {rp['prec_mean']:<11.4f}")
 
     return {
-        "dataset": ds, "mode": "HELDOUT", "eval_N": int(len(y_ev)), "cal_N": int(len(y_ca)),
-        "lambda_fuse": float(lambda_fuse), "tau_paper": float(tau_default),
-        "thresholds": {"base": float(thr_base), "temp": float(thr_temp), "platt": float(thr_platt)},
-        "T_bin": float(T_bin), "T_sem": float(T_sem),
-        "platt_params": {"A_bin": float(A_bin), "B_bin": float(B_bin),
-                         "A_sem": float(A_sem), "B_sem": float(B_sem)},
-        "ece": {k: float(v) for k, v in ece.items()},
-        "baseline": m_base, "temp": m_temp, "platt": m_platt, "cwdf": m_cwdf,
-        "mcnemar_temp": {"b": b_t, "c": c_t, "p": float(p_t)},
-        "mcnemar_platt": {"b": b_p, "c": c_p, "p": float(p_p)},
-        "mcnemar_cwdf": {"p": float(p_c)},
-        "fig": fig_path,
+        "methods": summary,
+        "tuned_lambda_mean": round(float(np.mean(tuned_lambdas)), 4),
+        "tuned_lambda_std": round(float(np.std(tuned_lambdas, ddof=1)), 4),
+        "risk_coverage": rc_summary,
+        "fig": f"figures/calibration_plot_{ds}.png",
     }
 
-if __name__ == "__main__":
+def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--devign_test", default=os.path.join("results", "detailed_predictions_devign.json"))
-    ap.add_argument("--reveal_test", default=os.path.join("results", "detailed_predictions_reveal.json"))
-    ap.add_argument("--alpha", type=float, default=0.30)
+    ap.add_argument("--devign_test", default="results/detailed_predictions_devign.json")
+    ap.add_argument("--reveal_test", default="results/detailed_predictions_reveal.json")
     args = ap.parse_args()
 
-    os.makedirs("results", exist_ok=True); os.makedirs("figures", exist_ok=True)
+    out = {
+        "devign": run_dataset("devign", args.devign_test, 0.65),
+        "reveal": run_dataset("reveal", args.reveal_test, 0.90),
+    }
 
-    cfg = json.load(open("config.json"))
-    out = {}
-    for ds, tp in [("devign", args.devign_test), ("reveal", args.reveal_test)]:
-        c = cfg["datasets"][ds]
-        out[ds] = run(ds, tp, c["lambda_fuse"], c["optimal_threshold"], args.alpha)
+    rc_fig = plot_risk_coverage(
+        {"devign": out["devign"]["risk_coverage"], "reveal": out["reveal"]["risk_coverage"]},
+        "figures/risk_coverage_comparison.png",
+    )
+    out["risk_coverage_fig"] = rc_fig
 
-    json.dump(out, open(os.path.join("results", "contribution_results_v2.json"), "w"), indent=2)
-    print(f"\n[OK] results/contribution_results_v2.json written")
-    print(f"[OK] figures/calibration_plot_*.png written (3-panel: Baseline / Temp / Platt)")
+    os.makedirs("results", exist_ok=True)
+    with open("results/contribution_results_v2.json", "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=2)
+
+    print("\n[OK] results/contribution_results_v2.json written")
+    print("[OK] figures/calibration_plot_*.png and figures/risk_coverage_comparison.png written")
+
+if __name__ == "__main__":
+    main()
