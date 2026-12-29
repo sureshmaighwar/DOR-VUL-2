@@ -5,7 +5,7 @@
 
 An empirical trustworthiness audit of the Semantic-Aware Decision Fusion (SADF) mechanism in DOR-Vul, with a focus on probability calibration, post-hoc recalibration, and detection performance.
 
-> **Key Finding:** Post-hoc **Platt Scaling** reduces semantic-head ECE by **94.2%** on Devign (`0.4962 -> 0.0290`) and **96.5%** on Reveal (`0.7489 -> 0.0266`) **while maintaining F1** on both datasets (`0.6778` vs `0.6736` on Devign; `0.4818` vs `0.4815` on Reveal, McNemar $p > 0.05$).
+> **Key Finding (10-Seed Stratified):** Post-hoc **Platt Scaling** reduces semantic-head ECE by **96.8%** on Devign (`0.5103 -> 0.0161`) and **97.3%** on Reveal (`0.7483 -> 0.0205`, Wilcoxon $p = 0.0020$) **while maintaining F1** on both datasets (`0.6643` vs `0.6642` on Devign, $p = 0.3223$; `0.5105` vs `0.5155` on Reveal, $p = 0.0547$). **Pre-Max Vector Platt** achieves the lowest Brier Score and NLL on both datasets.
 
 ## Table of Contents
 
